@@ -1,4 +1,4 @@
-"""Render a short station clip: the agent playing beside its learned distance map."""
+"""Render a short station clip: the model playing beside its goal score map."""
 
 from __future__ import annotations
 
@@ -69,8 +69,8 @@ def main() -> None:
             colormap = plt.get_cmap("viridis").copy()
             colormap.set_bad("#3d3f46")
             right.imshow(np.ma.masked_invalid(distance_map(model)), cmap=colormap, extent=(0, 1, 1, 0))
-            left.set_title(f"{name.capitalize()}: the agent plans from pixels", color="white", fontsize=11)
-            right.set_title("Its learned distance to the hole", color="white", fontsize=11)
+            left.set_title(f"{name.capitalize()}: the model picks each shot from pictures", color="white", fontsize=11)
+            right.set_title("Its goal score (darker = closer to the cup)", color="white", fontsize=11)
             marks = [ax.plot([], [], "o", color="white", mec="#222", ms=7, zorder=5)[0] for ax in axes]
             traces = [ax.plot([], [], color="#ffd34e", lw=1.2, alpha=0.9)[0] for ax in axes]
             seen = np.empty((0, 2))

@@ -938,7 +938,7 @@ def section_paper(swap, blk, pocket4, strokes, dense, pswap, ghost, hold, flip, 
           ghost["real wall"] + ghost["ghost wall"] + ghost["dead wall (zero restitution)"], 0.0051)
     claim("Appendix B: top-bounce limit, unfolded bound, longest roll", r"=(0\.\d+)\$ from the top.{0,120}?-0\.04=(\d\.\d+)\$.{0,120}?\)=(0\.\d+)\$",
           [dense["top"], dense["unfolded"], dense["closed"]], 0.0005)
-    claim("Appendix B: dense search 720,000 shots, closest stop 0.343", r"A dense search of ([\d,]+) tee shots .{0,80}?the closest stop is ([\d.]+) from the cup",
+    claim("Appendix B: dense search 720,000 shots, closest stop 0.343", r"Of ([\d,]+) tee shots .{0,80}?the closest stops ([\d.]+) away",
           [N_ANGLES * N_POWERS, dense["closest"]], 0.0005)
     claim("Appendix B: grid 65,536 pairs, 32 two-shot finishes", r"all ([\d,]+) ordered pairs give (\d+) two-shot finishes on Gate",
           [len(__import__("stroke_efficiency").shot_grid()) ** 2, strokes["sim_counts"]["gate"][1]])

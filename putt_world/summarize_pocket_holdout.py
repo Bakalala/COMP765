@@ -263,13 +263,13 @@ def draw_figure(path, raw, episodes, arms):
     for x0, y0, x1, y1 in COURSE.solid:
         layout.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, color="#4d5358", linewidth=0))
     layout.add_patch(Circle(COURSE.hole, HOLE_RADIUS, facecolor="white", edgecolor="#303030", linewidth=0.8))
-    layout.set(xlim=(0, 1), ylim=(1, 0), aspect="equal", xticks=[], yticks=[], title="Pocket holdout")
+    layout.set(xlim=(0, 1), ylim=(1, 0), aspect="equal", xticks=[], yticks=[], title="Where the patches are")
     layout.spines[["left", "bottom"]].set_visible(False)
-    layout.legend(handles=[Patch(color=color, label="Core"), Patch(color="#cfe6e9", label="Guard")],
+    layout.legend(handles=[Patch(color=color, label="Withheld patch"), Patch(color="#cfe6e9", label="Also removed from B")],
                   loc="upper center", bbox_to_anchor=(0.5, 0.02), ncol=2, frameon=False, fontsize=7)
     for ax, groups, metric, title, ylabel in (
-        (landing, raw, median_core, "Core landing miss", "Course width (%)"),
-        (planning, episodes, core_sink, "Core sink rate", "Episodes sunk (%)"),
+        (landing, raw, median_core, "Forecast miss", "Median miss in patches (%)"),
+        (planning, episodes, core_sink, "Holes finished", "Patch starts finished (%)"),
     ):
         for i, arm in enumerate(arms):
             values = arm_values(groups, arm, metric)
@@ -277,7 +277,7 @@ def draw_figure(path, raw, episodes, arms):
             ax.hlines(np.mean(values), i - 0.25, i + 0.25, color="#343739", linewidth=1.5, zorder=2)
             ax.scatter(i + offsets, values, s=24, color=color, edgecolors="white", linewidth=0.6,
                        zorder=3, clip_on=False)
-        ax.set(xticks=range(len(arms)), xticklabels=[ARM_LABELS[arm].split(" · ")[0] for arm in arms],
+        ax.set(xticks=range(len(arms)), xticklabels=[ARM_LABELS[arm].replace(" · ", "\n") for arm in arms],
                xlim=(-0.45, len(arms) - 0.55), title=title, ylabel=ylabel)
         ax.grid(axis="y", color="#e4e5e5", linewidth=0.6)
         ax.tick_params(length=2)
