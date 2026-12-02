@@ -1,5 +1,8 @@
 # Independent review of `report.tex`
 
+This review records feedback on an earlier draft. The current report and result
+files contain the follow-up experiments and revisions.
+
 Line numbers refer to `report/report.tex`. Each paragraph is one source line, so I quote the sentence as well.
 
 ## Verdict

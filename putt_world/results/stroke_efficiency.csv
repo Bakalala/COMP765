@@ -1,0 +1,13 @@
+course,planner,trials,sunk_by_1,sunk_by_2,sunk_by_3,sunk_by_5,sunk_by_10,capped_mean_strokes,paired_successes,paired_mean_extra_strokes
+open,aim,60,48,51,60,60,60,1.35,60,-0.1
+open,"latent L2, H=1",60,33,44,49,54,56,2.5,56,0.44642857142857145
+open,"true physics, geodesic cost",60,42,56,59,59,60,1.45,60,0.0
+gate,aim,60,23,28,28,28,28,6.416666666666667,28,-0.6428571428571429
+gate,"latent L2, H=1",60,12,41,56,60,60,2.2,60,-0.13333333333333333
+gate,"true physics, geodesic cost",60,14,39,52,59,60,2.3333333333333335,60,0.0
+slalom,aim,60,15,16,16,16,16,8.35,16,-0.5
+slalom,"latent L2, H=1",60,9,19,31,51,58,3.6666666666666665,58,0.7241379310344828
+slalom,"true physics, geodesic cost",60,11,26,45,58,60,2.716666666666667,60,0.0
+pocket,aim,60,5,6,6,6,6,10.016666666666667,6,-0.5
+pocket,"latent L2, H=1",60,1,17,22,26,29,7.216666666666667,29,0.8275862068965517
+pocket,"true physics, geodesic cost",60,4,36,51,60,60,2.5166666666666666,60,0.0

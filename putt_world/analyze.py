@@ -132,7 +132,144 @@ def factorial_table() -> list[str]:
     lines += ["", "## Share of random shots changed by a wall", "", "| Course | Power | Share |", "|---|---:|---:|"]
     lines += [f"| {r['course']} | {float(r['power']):g} | {float(r['wall_changes_outcome']):.3f} |"
               for r in read("wall_involvement.csv")]
+    matched = read("pocket_matched.csv")
+    if matched:
+        lines += ["", "## Pocket with matched rollout search seeds", "",
+                  "| Dynamics | Sunk | Attempts | Per-seed mean ± SD | Course tee sunk |",
+                  "|---|---:|---:|---:|---:|"]
+        for dynamics in ("predictor", "physics"):
+            group = [r for r in matched if r["dynamics"] == dynamics]
+            rates = [np.mean([int(r["sunk"]) for r in group if r["seed"] == str(seed)]) for seed in SEEDS]
+            tee = sum(int(r["sunk"]) for r in group if r["episode"] == "0")
+            lines.append(f"| {dynamics} | {sum(int(r['sunk']) for r in group)} | {len(group)} | "
+                         f"{mean_sd(rates)} | {tee}/{len(SEEDS)} |")
     return lines
+
+
+def pocket_data_table() -> list[str]:
+    episodes = read("pocket_data_episodes.csv")
+    models = read("pocket_data_models.csv")
+    if not (episodes or models):
+        return []
+
+    from pocket_data import SIZES, TEST_SHOTS, TEST_STARTS
+
+    by_model = {(int(r["size"]), int(r["seed"])): r for r in models}
+    expected = {(size, seed) for size in SIZES for seed in SEEDS}
+    if len(models) != len(expected) or set(by_model) != expected:
+        raise ValueError("Pocket sweep must contain exactly one result for each size and seed")
+    cases = ("start_id", "start_x", "start_y", "tee", "blocked")
+
+    def group_episodes(rows: list[dict]):
+        groups = defaultdict(list)
+        for row in rows:
+            groups[int(row["size"]), int(row["seed"])].append(row)
+        if set(groups) != expected:
+            raise ValueError("Pocket sweep is missing planning episodes for a size and seed")
+        starts = [tuple(r[k] for k in cases) for r in groups[min(expected)]]
+        if len(starts) != TEST_STARTS + 1 or [int(row[0]) for row in starts] != list(range(len(starts))):
+            raise ValueError("Pocket sweep is missing a tee or a held-out start")
+        for group in groups.values():
+            if [tuple(r[k] for k in cases) for r in group] != starts:
+                raise ValueError("Pocket starts must match across models")
+        return groups, starts
+
+    by_episode, reference = group_episodes(episodes)
+    blocked_count = sum(row[-1] == "1" and row[-2] == "0" for row in reference)
+    wall_count = int(models[0]["wall_changed_shots"])
+    if any(int(r["test_shots"]) != TEST_SHOTS or int(r["wall_changed_shots"]) != wall_count for r in models):
+        raise ValueError("Pocket test shot counts disagree")
+    lines = [
+        "", "## Pocket training data sweep", "",
+        f"Each model faced the same {TEST_STARTS} uniform starts ({blocked_count} with the direct line blocked)",
+        f"plus the fixed tee. Prediction errors use {TEST_SHOTS:,} held-out random shots, including",
+        f"{wall_count:,} whose endpoints changed when the interior walls were removed.",
+        "Errors are percentages of course width. Each cell reports a mean ± sample SD over model seeds.",
+        "",
+        "| Distinct shots | Success (%) | Blocked success (%) | Tee sunk | Median error, all (%) | "
+        "Median error, wall (%) | 90th pct. error, wall (%) | Encoded endpoint error, wall (%) |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    series = defaultdict(list)
+    for size in SIZES:
+        groups = [by_episode[size, seed] for seed in SEEDS]
+        success = [100 * np.mean([int(r["sunk"]) for r in group if r["tee"] == "0"]) for group in groups]
+        blocked = [100 * np.mean([int(r["sunk"]) for r in group if r["tee"] == "0" and r["blocked"] == "1"])
+                   for group in groups]
+        tee = sum(int(r["sunk"]) for group in groups for r in group if r["tee"] == "1")
+        keys = ("median_error_all", "median_error_wall", "p90_error_wall", "median_error_wall_encoded")
+        errors = [[100 * float(by_model[size, seed][key]) for seed in SEEDS] for key in keys]
+        series["overall"].append(success)
+        series["blocked"].append(blocked)
+        series["median"].append(errors[1])
+        series["p90"].append(errors[2])
+        cells = " | ".join(mean_sd(values) for values in errors)
+        lines.append(f"| {size:,} | {mean_sd(success)} | {mean_sd(blocked)} | {tee}/{len(SEEDS)} | {cells} |")
+    stay = 100 * float(models[0]["median_error_wall_stay"])
+    lines.extend([
+        "", f"The stationary-ball baseline has a {stay:.2f}% median error for the wall-affected shots.",
+        "Encoded endpoint error is the location decoding error when the probe receives an image of",
+        "the true resting position. It measures the probe and representation without a rollout.",
+        "The same starts repeat across model seeds. Reported SD measures variation between models.",
+    ])
+    for i, size in enumerate(SIZES[1:], 1):
+        delta = np.asarray(series["overall"][i]) - np.asarray(series["overall"][0])
+        paired = ", ".join(f"{value:+.1f}" for value in delta)
+        lines.extend(["", f"Success change from {SIZES[0]:,} to {size:,} shots: "
+                      f"{delta.mean():+.1f} percentage points (paired by seed: {paired})."])
+    baselines = read("pocket_data_reference.csv")
+    if baselines:
+        lines.extend(["", "| Reference planner | Uniform starts sunk | Blocked starts sunk | Tee sunk |",
+                      "|---|---:|---:|---:|"])
+        for name in dict.fromkeys(r["planner"] for r in baselines):
+            group = [r for r in baselines if r["planner"] == name]
+            if [tuple(r[k] for k in cases) for r in group] != reference:
+                raise ValueError(f"Pocket starts differ for reference planner {name}")
+            uniform = [r for r in group if r["tee"] == "0"]
+            count = sum(int(r["sunk"]) for r in uniform)
+            blocked_sunk = sum(int(r["sunk"]) for r in uniform if r["blocked"] == "1")
+            lines.append(f"| {name} | {count}/{TEST_STARTS} | {blocked_sunk}/{blocked_count} | "
+                         f"{group[0]['sunk']}/1 |")
+    recheck = read("pocket_data_recheck.csv")
+    if recheck:
+        alternate, new_starts = group_episodes(recheck)
+        if {start[1:3] for start in reference[1:]} & {start[1:3] for start in new_starts[1:]}:
+            raise ValueError("Pocket recheck must use a separate set of uniform starts")
+        lines.extend(["", "### Recheck on new starts", "",
+                      "The same checkpoints plan from 60 new uniform starts per model, with fresh paired search seeds.",
+                      "", "| Distinct shots | Success (%) | Per-seed counts out of 60 |",
+                      "|---:|---:|---|"])
+        for size in SIZES:
+            counts = [sum(int(r["sunk"]) for r in alternate[size, seed] if r["tee"] == "0") for seed in SEEDS]
+            lines.append(f"| {size:,} | {mean_sd([100 * n / TEST_STARTS for n in counts])} | "
+                         + ", ".join(map(str, counts)) + " |")
+    pocket_data_figure(SIZES, series)
+    return lines
+
+
+def pocket_data_figure(sizes, series: dict) -> None:
+    fig, axes = plt.subplots(2, 1, figsize=(3.4, 2.9), sharex=True)
+    x = np.arange(len(sizes))
+    for ax, keys, labels in (
+        (axes[0], ("overall", "blocked"), ("All uniform starts", "Direct line blocked")),
+        (axes[1], ("median", "p90"), ("Median", "90th percentile")),
+    ):
+        for key, label, color, marker in zip(keys, labels, (BLUE, ORANGE), ("o", "s")):
+            values = np.asarray(series[key])
+            ax.errorbar(x, values.mean(1), yerr=values.std(1, ddof=1), color=color,
+                        marker=marker, ms=3, lw=1, capsize=1.5, label=label)
+        ax.legend(fontsize=6.5, loc="best")
+        ax.grid(axis="y", color=GRID, lw=0.4)
+        ax.set_axisbelow(True)
+    axes[0].set_ylabel("Sunk in 10 shots (%)")
+    axes[0].set_ylim(0, 100)
+    axes[1].set_ylabel("Wall-shot miss\n(% of course width)")
+    axes[1].set_ylim(bottom=0)
+    axes[1].set_xticks(x, [f"{size // 1000}k" for size in sizes])
+    axes[1].set_xlabel("Distinct training shots")
+    fig.tight_layout(pad=0.4)
+    fig.savefig(FIGURES / "pocket_data.png")
+    plt.close(fig)
 
 
 def distance_maps() -> None:
@@ -238,7 +375,9 @@ def wall_profile() -> None:
 
 def main() -> None:
     FIGURES.mkdir(parents=True, exist_ok=True)
-    episodes, shapes = read("episodes_seed*.csv"), read("geometry_all.csv")
+    episodes = [row for seed in SEEDS for row in read(f"episodes_seed{seed}.csv")]
+    episodes.extend(read("episodes_seedfinish.csv"))
+    shapes = read("geometry_all.csv")
     ablations, ghosts = read("ablations.csv"), read("ghost_control.csv")
     summary, lines = planner_table(episodes)
     with (RESULTS / "planner_summary.csv").open("w", newline="") as output:
@@ -248,6 +387,7 @@ def main() -> None:
     lines = ["# Results summary", "", "Three model seeds per course and 20 episodes per seed. Seeds are the"
              " replication unit.", ""] + lines
     lines += geometry_table(shapes) + ablation_table(ablations) + ghost_table(ghosts) + factorial_table()
+    lines += pocket_data_table()
     (RESULTS / "summary.md").write_text("\n".join(lines) + "\n")
     distance_maps()
     power_figure(ablations)

@@ -11,25 +11,31 @@
   const SLICE_MS = 12;       // planning time per frame, so drawing stays smooth
   const HEAT_ALPHA = 0.86;
 
-  const MODE_INFO = {
-    latent: { title: "Squared latent distance to the hole", unit: "", name: "straight-line latent distance" },
-    graph: { title: "Estimated shots to the hole", unit: " shots", name: "the shot graph" },
+  const SCENARIOS = {
+    gate: { label: "Original Gate", tag: "Training layout", title: "Trained on this layout",
+      note: "The model learned from pictures and actions for 60,000 random putts on this board." },
+    gate_reflected: { label: "Flipped Gate", tag: "Unseen layout", title: "Same model, unseen layout",
+      note: "The gap moved to the bottom. The model only trained on Original Gate." },
+    open: { label: "Open", title: "Trained on Open", note: "This model trained on its own course, with sand and no inner walls." },
+    slalom: { label: "Slalom", title: "Trained on Slalom", note: "This model trained on its own course, with two staggered walls." },
+    pocket: { label: "Pocket", title: "Trained on Pocket", note: "This model trained around the U-shaped wall and still struggles to finish." },
   };
 
   const board = $("board"), canvas = $("course"), ctx = canvas.getContext("2d");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const game = {
-    course: G.COURSES.open,
+    course: G.COURSES.gate,
     phase: "idle",           // idle, aiming, rolling, planning, previewing, sinking, sunk
     x: 0, y: 0,
     spin: R.dimples.map((p) => p.slice()),
     shots: { you: 0, model: 0 },
     drag: null,              // {px, py, power, ax, ay}
+    pointerId: null,
     roll: null,              // {result, began, tick, by}
     ghosts: [],              // {points, iteration, born}
-    plan: null,              // {points}: the imagined line
-    landing: null,           // imagined resting point of the shot under way
+    landing: null,           // predicted resting point of the current or last shot
+    landingError: null,      // revealed when the simulated shot ends
     trail: [],
     particles: [],
     ripples: [],
@@ -37,8 +43,8 @@
     token: 0,                // bumps to cancel a plan in flight
     taught: false,
   };
-  const view = { S: 0, layers: null, mode: "latent", mind: false, heat: null, fading: null, fadeBegan: 0 };
-  const models = {};         // course name -> {state, model?, heat: {mode: painted}}
+  const view = { S: 0, layers: null, mind: false, heat: null, fading: null, fadeBegan: 0 };
+  const models = {};         // course name -> {state, model?, heat?}
 
   /* ---------- small helpers ---------- */
 
@@ -56,7 +62,7 @@
     board.dataset.phase = phase;
     board.dataset.ball = `${game.x},${game.y}`;
     refreshControls();
-    refreshCaption();
+    refreshPrediction();
   }
 
   function totalShots() {
@@ -66,8 +72,6 @@
   function refreshScore() {
     $("shots").textContent = totalShots();
     $("shots-label").textContent = totalShots() === 1 ? "shot" : "shots";
-    $("shots-you").textContent = game.shots.you;
-    $("shots-model").textContent = game.shots.model;
   }
 
   function currentModel() {
@@ -78,51 +82,56 @@
     const plan = $("plan"), entry = currentModel();
     const ready = entry && entry.state === "ready";
     const planning = game.phase === "planning" || game.phase === "previewing";
-    plan.textContent = planning ? "Stop planning" : "Let the world model plan";
+    plan.textContent = planning ? "Stop planning" : "Watch one model shot";
+    plan.disabled = !planning && (!ready || game.phase !== "idle");
     plan.classList.toggle("busy", planning);
-    plan.classList.toggle("waiting", !planning && (!ready || !["idle"].includes(game.phase)));
+    $("mind").disabled = !ready;
     const note = $("model-note");
+    let message = "";
     if (!entry || entry.state === "missing") {
-      note.textContent = `No trained model for ${game.course.name} yet. You can still play it.`;
+      message = "The model file is missing. You can still putt by hand.";
     } else if (entry.state === "loading") {
-      note.textContent = "Unpacking the model...";
+      message = "Loading the model…";
     } else if (entry.state === "broken") {
-      note.textContent = "This browser could not unpack the model. Try a current Chrome, Edge, Safari or Firefox.";
-    } else if (entry.model.shotCost === null && view.mode === "graph") {
-      note.textContent = "This model has no shot graph. Switch to straight-line latent distance.";
-    } else {
-      note.textContent = `${P.SAMPLES} imagined shot sequences per round, ${P.ITERATIONS} rounds.`;
+      message = "The model could not load. You can still putt by hand.";
+    } else if (game.phase === "sunk") {
+      message = "Back to the tee? Press Reset to tee.";
     }
+    note.hidden = !message;
+    note.textContent = message;
   }
 
-  function refreshCaption() {
-    let text;
-    if (game.phase === "planning" || game.phase === "previewing") {
-      text = "The faint trails are shots the model is imagining, not real ones. Each dot is where it expects the ball "
-        + "to stop, looked up from its memory of the course. The best few guide the next round, so the trails should narrow.";
-    } else if (view.mind && view.mode === "latent") {
-      text = "Colour shows how far each spot is from the hole, measured in a straight line through the model's "
-        + "learned space. Pale means close. Look along a wall: does the colour change there, or flow straight across it?";
-    } else if (view.mind) {
-      text = "Colour shows roughly how many shots each spot needs, counted on a graph of shots the model saw land. "
-        + "Pale means few. Switch between the two measures and watch what happens at the walls.";
-    } else if (game.landing) {
-      text = "The ring marks where the model imagined this shot would stop. The gap between ring and ball is its "
-        + "prediction error. Turn on Mind view to see how it judges the rest of the course.";
+  function refreshPrediction() {
+    const readout = $("prediction");
+    const planning = game.phase === "planning";
+    readout.hidden = !game.landing && !planning;
+    $("shot-key").hidden = !game.landing;
+    if (planning) {
+      readout.textContent = "The dots show possible stops. The model scores them before choosing a shot.";
+    } else if (!game.landing) {
+      readout.textContent = "";
+    } else if (game.phase === "previewing") {
+      readout.textContent = "Shot chosen. The gold ring marks the forecast before the ball moves.";
+    } else if (game.landingError === null) {
+      readout.textContent = "The simulator is rolling the ball toward its actual stop.";
     } else {
-      text = "This model learned by watching random shots as tiny 64 by 64 pictures, with no score and no rules. "
-        + "Play a shot yourself, then let it plan. Our question: does distance in its mind respect walls?";
+      const percent = game.landingError * 100;
+      const gap = percent < 0.1 ? "under 0.1%" : `${percent.toFixed(1)}%`;
+      readout.textContent = `The model’s forecast missed by ${gap} of the course width.`;
     }
-    $("caption").textContent = text;
   }
 
   /* ---------- models ---------- */
 
   async function ensureModel(name) {
     if (models[name]) return models[name];
-    const entry = { state: "missing", heat: {} };
+    const entry = { state: "missing" };
     models[name] = entry;
-    const data = window.PUTT_MODEL && window.PUTT_MODEL.courses && window.PUTT_MODEL.courses[name];
+    const courses = window.PUTT_MODEL?.courses;
+    const reflected = window.PUTT_GATE_REFLECTED;
+    const data = name === "gate_reflected"
+      ? reflected && courses?.gate && { ...reflected, predictor: courses.gate.predictor }
+      : courses?.[name];
     if (!data) return entry;
     entry.state = "loading";
     refreshControls();
@@ -138,17 +147,16 @@
     return entry;
   }
 
-  function heatFor(entry, mode) {
+  function heatFor(entry) {
     if (!entry || entry.state !== "ready") return null;
-    if (!(mode in entry.heat)) {
-      const costs = P.costMap(entry.model, mode);
-      entry.heat[mode] = costs ? R.paintHeat(costs, entry.model.grid) : null;
+    if (!entry.heat) {
+      entry.heat = R.paintHeat(P.costMap(entry.model, "latent"), entry.model.grid);
     }
-    return entry.heat[mode];
+    return entry.heat;
   }
 
   function refreshHeat() {
-    const next = view.mind ? heatFor(currentModel(), view.mode) : null;
+    const next = view.mind ? heatFor(currentModel()) : null;
     if (next !== view.heat) {
       view.fading = view.heat;
       view.fadeBegan = performance.now();
@@ -157,11 +165,9 @@
     const legend = $("legend");
     legend.hidden = !next;
     if (next) {
-      const info = MODE_INFO[view.mode];
-      const digits = view.mode === "graph" ? 1 : 0;
-      $("legend-title").textContent = info.title;
-      $("legend-low").textContent = `${next.low.toFixed(digits)}${info.unit}, near`;
-      $("legend-high").textContent = `far, ${next.high.toFixed(digits)}${info.unit} or more`;
+      $("map-help").textContent = game.course.name === "gate_reflected"
+        ? "This is how the original Gate model scores the unfamiliar board."
+        : "Lighter spots look better to the model. On Gate, compare the two sides of the wall.";
       moveLegendMarker();
     }
   }
@@ -180,10 +186,11 @@
 
   function resetBall() {
     game.token++;
+    releasePointer();
     game.x = game.course.start[0];
     game.y = game.course.start[1];
     game.shots = { you: 0, model: 0 };
-    game.drag = game.roll = game.plan = game.landing = null;
+    game.drag = game.roll = game.landing = game.landingError = null;
     game.ghosts = [];
     game.trail = [];
     game.particles = [];
@@ -195,14 +202,22 @@
 
   function selectCourse(name) {
     game.course = G.COURSES[name];
-    for (const button of $("courses").children) {
+    const scenario = SCENARIOS[name];
+    $("scenario-title").textContent = scenario.title;
+    $("scenario-note").textContent = scenario.note;
+    $("scenario").classList.toggle("unseen", name === "gate_reflected");
+    $("tee-target").hidden = !scenario.tag;
+    board.dataset.course = name;
+    view.mind = $("mind").checked = false;
+    view.heat = view.fading = null;
+    for (const button of document.querySelectorAll(".courses button[data-course]")) {
       button.setAttribute("aria-pressed", String(button.dataset.course === name));
     }
     rebuildLayers();
     resetBall();
     ensureModel(name).then(() => { refreshControls(); refreshHeat(); });
     refreshHeat();
-    say(`${name[0].toUpperCase()}${name.slice(1)}. Pull back from the ball to aim.`, 2600);
+    say(scenario.label, 1500);
   }
 
   function rebuildLayers() {
@@ -216,6 +231,9 @@
   /* ---------- shooting ---------- */
 
   function shoot(ax, ay, by) {
+    if (by === "you") {
+      game.landing = game.landingError = null;
+    }
     const result = G.simulate(game.course, game.x, game.y, ax, ay, true);
     game.shots[by]++;
     refreshScore();
@@ -278,6 +296,7 @@
       game.roll = null;
       game.x = x;
       game.y = y;
+      if (game.landing) game.landingError = Math.hypot(x - game.landing[0], y - game.landing[1]);
       if (sunk) {
         game.sinkBegan = now;
         setPhase("sinking");
@@ -292,7 +311,7 @@
     if (by === "model" && game.shots.model >= MAX_SHOTS) {
       say(`${game.shots.model} model shots. The evaluation stops counting at ${MAX_SHOTS}, but you can carry on.`, 4500);
     } else if (by === "model") {
-      say("Ball at rest. Your turn, or let the model plan again.", 3000);
+      say("Ball at rest. Take a shot or watch the model again.", 2300);
     } else {
       say("Ball at rest. Take another shot.", 2200);
     }
@@ -319,18 +338,10 @@
     }
   }
 
-  function modelProblem(entry) {
-    if (!entry || entry.state === "missing") return `No trained model for ${game.course.name} yet, so there is nothing to plan with. You can still play.`;
-    if (entry.state === "loading") return "The model is still unpacking. Try again in a moment.";
-    if (entry.state === "broken") return "This browser could not unpack the model.";
-    if (view.mode === "graph" && !entry.model.shotCost) return "This model has no shot graph. Use straight-line latent distance.";
-    return "";
-  }
-
   function stopPlanning(message) {
     game.token++;
     game.ghosts = [];
-    game.plan = null;
+    game.landing = game.landingError = null;
     setPhase("idle");
     say(message, 2600);
   }
@@ -339,21 +350,21 @@
     if (game.phase === "planning" || game.phase === "previewing") return stopPlanning("Planning stopped.");
     if (game.phase !== "idle") return explainBusy();
     const entry = currentModel();
-    const problem = modelProblem(entry);
-    if (problem) return say(problem, 3600);
+    if (entry?.state !== "ready") return;
 
     const token = ++game.token;
-    const mode = view.mode, model = entry.model;
+    const model = entry.model;
     game.ghosts = [];
-    game.plan = null;
-    game.landing = null;
+    game.landing = game.landingError = null;
     setPhase("planning");
     say(`Imagining shots: round 1 of ${P.ITERATIONS}`);
 
     const start = P.latentAt(model, game.x, game.y);
-    const search = P.cem(model, mode, start);
+    // Resetting the tee repeats the same search on the same board.
+    let searchSeed = 1000 + totalShots();
+    const random = () => ((searchSeed = (Math.imul(1664525, searchSeed) + 1013904223) >>> 0) / 2 ** 32);
+    const search = P.cem(model, "latent", start, { random });
     const nextFrame = () => new Promise(requestAnimationFrame);
-    const origin = [game.x, game.y];
     let step = search.next();
     while (!step.done) {
       const sliceEnd = performance.now() + SLICE_MS;
@@ -362,7 +373,7 @@
           const { iteration, elites } = step.value;
           const born = performance.now();
           game.ghosts = game.ghosts.filter((ghost) => ghost.iteration >= iteration - 1);
-          for (const points of elites) game.ghosts.push({ points: [origin, ...points], iteration, born });
+          for (const [point] of elites) game.ghosts.push({ point, iteration, born });
           if (iteration < P.ITERATIONS) say(`Imagining shots: round ${iteration + 1} of ${P.ITERATIONS}`);
         }
         step = search.next();
@@ -372,14 +383,12 @@
     }
 
     const { actions, imagined } = step.value;
-    game.plan = { points: [origin, ...imagined] };
+    game.landing = imagined[0];
     setPhase("previewing");
-    say("Best plan found. Taking its first shot.");
+    say("Shot chosen. The ring shows the predicted landing.");
     await new Promise((resolve) => setTimeout(resolve, reducedMotion ? 300 : 1100));
     if (token !== game.token) return;
     game.ghosts = [];
-    game.landing = imagined[0];
-    game.plan = null;
     shoot(actions[0], actions[1], "model");
     say(`Model shot ${game.shots.model}. The ring marks where it expects the ball to stop.`);
   }
@@ -405,19 +414,21 @@
   }
 
   canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || game.pointerId !== null) return;
     const [px, py] = toCourse(event);
     if (game.phase === "planning" || game.phase === "previewing") return say("The model is planning. Press Stop planning to take over.", 2200);
     if (game.phase !== "idle") return explainBusy();
     if (Math.hypot(px - game.x, py - game.y) > GRAB_RADIUS) return say("Grab the ball, then pull back to aim.", 2000);
+    game.pointerId = event.pointerId;
     canvas.setPointerCapture(event.pointerId);
-    game.landing = null;
+    game.landing = game.landingError = null;
     setPhase("aiming");
     updateDrag(px, py);
   });
 
   canvas.addEventListener("pointermove", (event) => {
     const [px, py] = toCourse(event);
-    if (game.phase === "aiming") {
+    if (game.phase === "aiming" && event.pointerId === game.pointerId) {
       updateDrag(px, py);
     } else {
       const near = game.phase === "idle" && Math.hypot(px - game.x, py - game.y) <= GRAB_RADIUS;
@@ -425,11 +436,18 @@
     }
   });
 
+  function releasePointer() {
+    const id = game.pointerId;
+    game.pointerId = null;
+    if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    canvas.style.cursor = "";
+  }
+
   function endDrag(release) {
     if (game.phase !== "aiming") return;
     const drag = game.drag;
     game.drag = null;
-    canvas.style.cursor = "";
+    releasePointer();
     if (release && drag.length >= PULL_MIN) {
       shoot(drag.ax, drag.ay, "you");
     } else {
@@ -437,22 +455,43 @@
       say("Shot cancelled.", 1400);
     }
   }
-  canvas.addEventListener("pointerup", () => endDrag(true));
-  canvas.addEventListener("pointercancel", () => endDrag(false));
-  addEventListener("keydown", (event) => { if (event.key === "Escape") endDrag(false); });
+  canvas.addEventListener("pointerup", (event) => {
+    if (event.pointerId !== game.pointerId) return;
+    updateDrag(...toCourse(event));
+    endDrag(true);
+  });
+  for (const eventName of ["pointercancel", "lostpointercapture"]) {
+    canvas.addEventListener(eventName, (event) => {
+      if (event.pointerId === game.pointerId) endDrag(false);
+    });
+  }
+  addEventListener("blur", () => endDrag(false));
+  addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (game.phase === "planning" || game.phase === "previewing") stopPlanning("Planning stopped.");
+    else endDrag(false);
+  });
 
   /* ---------- controls ---------- */
 
-  for (const name of Object.keys(G.COURSES)) {
+  for (const [name, scenario] of Object.entries(SCENARIOS)) {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.course = name;
     const thumb = document.createElement("canvas");
     thumb.width = thumb.height = 108;
     R.paintThumb(thumb, G.COURSES[name]);
-    button.append(thumb, name[0].toUpperCase() + name.slice(1));
+    thumb.setAttribute("aria-hidden", "true");
+    const title = document.createElement("span");
+    title.textContent = scenario.label;
+    button.append(thumb, title);
+    if (scenario.tag) {
+      const tag = document.createElement("small");
+      tag.textContent = scenario.tag;
+      button.append(tag);
+    }
     button.addEventListener("click", () => selectCourse(name));
-    $("courses").append(button);
+    $(scenario.tag ? "courses" : "more-courses").append(button);
   }
 
   $("reset").addEventListener("click", () => {
@@ -461,29 +500,9 @@
   });
   $("plan").addEventListener("click", planShot);
 
-  for (const radio of document.querySelectorAll("input[name=mode]")) {
-    radio.addEventListener("change", () => {
-      view.mode = radio.value;
-      if (game.phase === "planning" || game.phase === "previewing") stopPlanning("Scoring changed, so planning stopped. Press plan to start again.");
-      else say(`Scoring with ${MODE_INFO[view.mode].name}.`, 1800);
-      refreshHeat();
-      refreshControls();
-      refreshCaption();
-    });
-  }
-
   $("mind").addEventListener("change", (event) => {
     view.mind = event.target.checked;
-    const entry = currentModel();
-    if (view.mind && (!entry || entry.state !== "ready")) {
-      say(modelProblem(entry) || "No model to look inside here.", 3200);
-      event.target.checked = false;
-      view.mind = false;
-    } else if (view.mind && !heatFor(entry, view.mode)) {
-      say(modelProblem(entry), 3200);
-    }
     refreshHeat();
-    refreshCaption();
   });
 
   /* ---------- drawing ---------- */
@@ -543,54 +562,18 @@
     ctx.restore();
   }
 
-  function tracePoints(points, S) {
-    ctx.beginPath();
-    ctx.moveTo(points[0][0] * S, points[0][1] * S);
-    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0] * S, points[i][1] * S);
-  }
-
   function drawGhosts(S, now) {
     const newest = game.ghosts.reduce((most, ghost) => Math.max(most, ghost.iteration), 0);
     const onHeat = view.heat !== null;
     ctx.save();
-    ctx.lineJoin = ctx.lineCap = "round";
     for (const ghost of game.ghosts) {
       const appear = Math.min((now - ghost.born) / 260, 1);
-      const alpha = (ghost.iteration === newest ? 0.4 : 0.13) * appear;
-      ctx.lineWidth = 0.0028 * S;
-      for (let i = 1; i < ghost.points.length; i++) {
-        // Later shots in a sequence are less certain, so they fade.
-        const shade = alpha * (1 - 0.22 * (i - 1));
-        const color = onHeat ? `rgb(255 196 92 / ${shade})` : `rgb(255 255 255 / ${shade})`;
-        ctx.strokeStyle = color;
-        ctx.fillStyle = color;
-        tracePoints(ghost.points.slice(i - 1, i + 1), S);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(ghost.points[i][0] * S, ghost.points[i][1] * S, 0.0056 * S, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    if (game.plan) {
-      const { points } = game.plan;
-      ctx.strokeStyle = "#ffd76a";
-      ctx.lineWidth = 0.0052 * S;
-      ctx.setLineDash([0.016 * S, 0.012 * S]);
-      ctx.lineDashOffset = -now * 0.04;
-      tracePoints(points, S);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      points.slice(1).forEach(([px, py], i) => {
-        ctx.fillStyle = "#ffd76a";
-        ctx.beginPath();
-        ctx.arc(px * S, py * S, 0.0105 * S, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#3a2c05";
-        ctx.font = `600 ${0.0138 * S}px ${getComputedStyle(document.body).fontFamily}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(String(i + 1), px * S, py * S + 0.0006 * S);
-      });
+      const alpha = (ghost.iteration === newest ? 0.68 : 0.20) * appear;
+      const [x, y] = ghost.point;
+      ctx.fillStyle = onHeat ? `rgb(255 196 92 / ${alpha})` : `rgb(255 255 255 / ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(x * S, y * S, 0.008 * S, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -599,12 +582,39 @@
     if (!game.landing) return;
     const [x, y] = game.landing;
     ctx.save();
+    if (game.landingError !== null) {
+      ctx.strokeStyle = "#ffd76a";
+      ctx.lineWidth = 0.003 * S;
+      ctx.setLineDash([0.005 * S, 0.006 * S]);
+      ctx.beginPath();
+      ctx.moveTo(x * S, y * S);
+      ctx.lineTo(game.x * S, game.y * S);
+      ctx.stroke();
+    }
     ctx.strokeStyle = "#ffd76a";
     ctx.lineWidth = 0.004 * S;
     ctx.setLineDash([0.008 * S, 0.006 * S]);
     ctx.beginPath();
     ctx.arc(x * S, y * S, 0.021 * S, 0, Math.PI * 2);
     ctx.stroke();
+
+    ctx.setLineDash([]);
+    const label = "Predicted stop";
+    const fontSize = Math.round(Math.max(11, 0.019 * S));
+    ctx.font = `600 ${fontSize}px system-ui`;
+    ctx.textBaseline = "middle";
+    const padding = 0.009 * S;
+    const width = ctx.measureText(label).width + 2 * padding;
+    const height = 1.55 * fontSize;
+    const right = (x + 0.034) * S;
+    const left = right + width < 0.97 * S ? right : Math.max(0.03 * S, (x - 0.034) * S - width);
+    const top = Math.max(0.035 * S, Math.min(0.965 * S - height, y * S - height / 2));
+    ctx.fillStyle = "#263024";
+    ctx.beginPath();
+    ctx.roundRect(left, top, width, height, Math.min(5, height / 2));
+    ctx.fill();
+    ctx.fillStyle = "#ffdf7a";
+    ctx.fillText(label, left + padding, top + height / 2);
     ctx.restore();
   }
 
@@ -728,7 +738,7 @@
     resizeTimer = setTimeout(rebuildLayers, 120);
   }).observe(board);
 
-  selectCourse("open");
-  say("Pull back from the ball and release to putt.");
+  selectCourse("gate");
+  say("Drag back from the ball to putt.", 2700);
   requestAnimationFrame(frame);
 })();

@@ -1,225 +1,271 @@
 \documentclass[10pt,twocolumn]{article}
 \usepackage[letterpaper,top=0.8in,bottom=0.85in,left=0.75in,right=0.75in,columnsep=0.25in]{geometry}
-\usepackage{times}
-\usepackage{amsmath,amssymb,graphicx,booktabs,tikz,microtype,caption}
+\usepackage{fontspec}
+\setmainfont{lmroman10-regular.otf}[BoldFont=lmroman10-bold.otf,
+  ItalicFont=lmroman10-regular.otf,ItalicFeatures={FakeSlant=0.16}]
+\setmonofont{Inconsolatazi4-Regular.otf}
+\usepackage{amsmath,amssymb,graphicx,booktabs,microtype,caption,tikz}
 \usepackage[hidelinks]{hyperref}
 \usepackage[numbers,sort&compress]{natbib}
-\usetikzlibrary{positioning,arrows.meta}
 \graphicspath{{figures/}}
 \captionsetup{font=small,labelfont=bf,skip=4pt}
-\setlength{\bibsep}{1.5pt}
+\setlength{\bibsep}{2pt}
 \renewcommand{\bibfont}{\footnotesize}
-\newcommand{\Lpred}{\mathcal{L}_{\text{pred}}}
 
-\title{\vspace{-1.5em}\Large\bfseries How Walls Enter a Pixel World Model: Latent Geometry in Mini-Golf}
+\title{\vspace{-1.2em}\Large\bfseries Can a World Model Learn to Putt Around Walls?}
 \author{Ali Seifeldin\\ \normalsize COMP 765, McGill University, Fall 2026}
 \date{}
 
 \begin{document}
+\raggedbottom
 \maketitle
-\vspace{-2.5em}
+\vspace{-2em}
 \begin{abstract}
-\noindent LeWorldModel (LeWM) trains a joint-embedding world model from pixels with one prediction loss and one regularizer, then plans by minimizing Euclidean distance to a goal image in latent space. Recent studies report that this distance is a poor guide on a two-room task. We rebuild a small LeWM (1.9M parameters, about five minutes per model on a laptop) for a continuous mini-golf game and ask whether the problem holds there. Our expectation was wrong. Latent distance jumps sharply at walls the model was never told about, and planning with one step of lookahead sinks 100\% and 97\% of episodes on two wall courses, beating a planner with the true physics and a straight-line cost (73\% and 35\%). In an exploratory, post hoc analysis, the evidence favours walls entering the latent space through the transitions rather than the pixels. A wall drawn in every image but absent from the physics leaves no trace (wall gap 0.96, against 7.88 for a real wall), a wall that blocks without bouncing gives an intermediate 3.82, and weakening shots shrinks the effect (7.88, 4.04, 1.93). The result has limits. A pocket course still defeats planning (48\%), though there the limit is the learned predictor rather than the latent cost, which reaches 100\% with true dynamics. Our proposed improvement, Dyna-style value iteration on a graph of latent states, gave no clear benefit.
+We trained a small version of LeWorldModel on pictures taken before and after random mini-golf shots. The predictor was more accurate when it received the shot actually played than when it received a different shot from the same position. The planner finished 37 of 37 blocked starts on Gate and 43 of 45 on Slalom. From the Gate tee, two of three models found a two-putt route, which is optimal under the simulator's rules. A visible wall the ball could pass through gave a much smaller change in the representation across the wall. On Pocket, substituting the simulator for the predictor raised success from 24 of 60 to 60 of 60 with the same goal score. Nearby training examples helped predict landings at unseen positions, with mixed effects on finishing the course.
 \end{abstract}
 
-\section{Introduction}
-A world model lets an agent try actions in imagination before acting. Joint-embedding predictive architectures (JEPAs) do this without reconstructing pixels, by predicting the embedding of the next observation. LeWorldModel \cite{maes2026lewm} is an appealingly simple recent example: it trains end to end from pixels with a prediction loss and a single regularizer, and it plans by searching for actions whose imagined outcome lies close to a goal image's embedding.
-
-That last step assumes that straight-line distance in latent space means something. Several 2026 papers argue that it often does not: on a two-room navigation task, latent distance is a poor proxy for reachability \cite{you2026ngc,hu2026scale,li2026trm}, tracking path length only near the goal and creating false basins \cite{you2026ngc}. LeWM itself reaches 87\% there, below two baselines \cite{maes2026lewm}. Mini-golf is a natural place to examine this. Walls matter, the task is easy to inspect, and a single shot can travel far and rebound.
-
-This project began as a tabular study of Dyna \cite{sutton1990dyna} and moved to LeWM to engage with current world-model research. We set out with one expectation and one proposal. \textbf{H1:} latent distance will ignore walls, so planning with it will fail on wall courses. \textbf{H2:} Dyna-style value iteration over a graph of latent states will repair this. The first experiments contradicted H1, which led to a third hypothesis formed after seeing data, and therefore exploratory. \textbf{H3:} walls enter the latent space through the dynamics, because shots that reach them are blocked or bounce.
-
-Our contributions are modest but concrete: a compact, reproducible LeWM for a new domain; a controlled ghost-wall experiment and a matched wall-gap metric that separate what the model sees from what it can do; suggestive evidence that action scale shapes latent geometry; a factorial test locating a planning failure in the predictor rather than the cost; and an honest negative result for our graph planner.
-
-\section{Related Work}
-\paragraph{World models.} Ha and Schmidhuber trained controllers inside a learned model of the environment \cite{ha2018worldmodels}, and PlaNet showed that latent models learned from pixels support online planning \cite{hafner2019planet}. DreamerV3 trains policies on imagined latent trajectories across many domains \cite{hafner2025dreamerv3}; profiling it for the course's first assignment is part of what motivated this project. MuZero \cite{schrittwieser2020muzero} and TD-MPC2 \cite{hansen2024tdmpc2} learn models aimed at decision-relevant quantities, and PETS \cite{chua2018pets} plans through uncertainty-aware dynamics. Assignment~1 of this course also fitted a cart-pole model and used it for receding-horizon control, which is the same decision-time use of a model that LeWM makes, except that there the state was given rather than learned from pixels.
-
-\paragraph{JEPAs.} I-JEPA predicts representations of masked image regions \cite{assran2023ijepa}, and V-JEPA~2 scales the idea to video and adds action-conditioned planning toward image goals \cite{assran2025vjepa2}. DINO-WM plans on frozen pretrained features \cite{zhou2025dinowm}. PLDM trains a latent dynamics model on reward-free offline data and introduced the two-room task \cite{sobal2025pldm}. A recent study ablates what makes such planners work \cite{terver2026jepawms}. LeWM \cite{maes2026lewm} removes target encoders and stop-gradients by using SIGReg, a regularizer from LeJEPA \cite{balestriero2025lejepa}.
-
-\paragraph{Is latent distance a good cost?} This is the closest literature. You et al.\ report that LeWM's distance correlates with path length near the goal but not globally on two rooms (Spearman $-0.17$ overall; SCALE reports 0.41 under another protocol), and replace it with shortest paths on a nearest-neighbour graph of latents \cite{you2026ngc}. SCALE adds a loss aligning latent and task-state distances using privileged state \cite{hu2026scale}. TRM trains a small temporal cost head and controls for wall crossing \cite{li2026trm}, and temporal straightening penalizes curvature during training \cite{wang2026straightening}. We use the graph idea as a baseline, and our matched wall-gap metric follows the same-room versus across-wall logic of TRM. Our finding differs in emphasis: rather than repairing the distance, we ask when it is already wall-aware and why.
-
-\paragraph{Graphs and Dyna.} SPTM builds topological maps from observations \cite{savinov2018sptm}, and Search on the Replay Buffer searches graphs weighted by learned values \cite{eysenbach2019sorb}. Quasimetric \cite{wang2023qrl} and contrastive \cite{eysenbach2022contrastive} methods learn goal-reaching distances directly. Dyna updates values from model-generated experience \cite{sutton1990dyna,sutton2018rl}, and its later variants generate short model rollouts from real states \cite{janner2019mbpo}. Barkley and Fridovich-Keil caution that such synthetic experience can hurt \cite{barkley2025stealing}.
-
-\section{Method}
-\subsection{LeWorldModel}
-An encoder maps an image $o_t$ to $z_t$, and a predictor maps $(z_t,a_t)$ to $\hat z_{t+1}$. Both train jointly on
-\begin{equation}
-\mathcal{L}=\underbrace{\lVert \hat z_{t+1}-z_{t+1}\rVert_2^2}_{\Lpred}+\lambda\,\mathrm{SIGReg}(Z).
-\end{equation}
-Alone, $\Lpred$ has a trivial solution: a constant encoder predicts itself perfectly. SIGReg prevents this by pushing the batch of embeddings toward an isotropic Gaussian. Testing that in high dimension directly is hard, but by the Cram\'er--Wold theorem \cite{cramer1936theorems} a distribution is fixed by its one-dimensional projections. SIGReg therefore draws $M$ random unit directions $u_m$ and applies the Epps--Pulley statistic \cite{epps1983test} to each projection $h_m=Zu_m$:
-\begin{equation}
-\mathrm{SIGReg}(Z)=\frac{1}{M}\sum_{m=1}^{M}\int w(t)\,\bigl|\hat\varphi_{h_m}(t)-e^{-t^2/2}\bigr|^2\,dt,
-\end{equation}
-where $\hat\varphi$ is the empirical characteristic function and $w$ a Gaussian window. In code the integral runs over $t\in[0,3]$ using symmetry, and the result is multiplied by the number of embeddings. Planning uses the cross-entropy method (CEM) \cite{rubinstein1999cem}: sample action sequences, roll them out with the predictor, keep the best, refit, and repeat. The cost is $\lVert\hat z_H-z_g\rVert_2^2$, where $z_g$ encodes the goal image (Figure~\ref{fig:pipeline}). No reward is used at any stage.
-
-\begin{figure}[t]
-\centering
-\begin{tikzpicture}[font=\footnotesize,node distance=0.45cm,
- b/.style={draw,rounded corners=2pt,minimum height=0.62cm,align=center,inner sep=2.5pt},
- a/.style={-{Stealth[length=4pt]},thick}]
-\node[b] (o) {image\\$o_t$};
-\node[b,right=of o] (e) {encoder};
-\node[b,right=of e] (p) {predictor};
-\node[b,right=of p] (c) {$\lVert\hat z-z_g\rVert^2$};
-\node[b,above=0.28cm of p] (act) {shot $a_t$ from CEM};
-\node[b,below=0.28cm of c] (g) {goal image};
-\draw[a] (o)--(e); \draw[a] (e)--node[above]{$z_t$}(p); \draw[a] (p)--node[above]{$\hat z$}(c);
-\draw[a] (act)--(p); \draw[a] (g)--(c);
-\draw[a] (c.north) |- (act.east);
-\end{tikzpicture}
-\caption{Planning in latent space. The encoder sees only pixels, and the planner never touches the simulator until it commits to a shot.}
-\label{fig:pipeline}
-\end{figure}
-
-\subsection{Mini-golf environment}
-The ball moves in a unit square with friction, restitution 0.8 on axis-aligned walls, higher friction in sand, and a hole that captures slow balls. One interaction is one shot: a velocity vector in the unit disc is applied to a ball at rest, physics runs until it stops or sinks, and the observation is the resting $64\times64$ image. The four courses are \emph{Open} (no interior wall, one sand trap), \emph{Gate} (a wall with a gap at the top), \emph{Slalom} (two offset walls), and \emph{Pocket} (a U-shaped enclosure around the hole, open away from the start). Figure~\ref{fig:maps} shows them.
-
-\subsection{Our adaptation}
-Each model trains per course on 60,000 random shots from random resting positions: reward-free, offline, and without any access to wall coordinates. Every image shares one fixed background, so wall pixels carry no information that varies between samples. Table~\ref{tab:deviations} lists how we differ from LeWM. Where its paper and code disagree we follow the code, as with the SIGReg range and weight. Because a resting ball is fully observed, one frame suffices. We apply SIGReg to current and next embeddings together and do not double the trapezoid weights, so $\lambda$ is not strictly comparable with LeWM's. Training takes 4,000 steps at batch size 256, or four to five minutes on an Apple M4 GPU.
-
-\begin{table}[t]
-\centering\footnotesize
-\begin{tabular}{@{}lll@{}}
-\toprule
-Item & LeWM & This project\\
-\midrule
-Encoder & ViT-Tiny & 4-layer CNN\\
-Predictor & Transformer & 3-hidden-layer MLP\\
-Parameters & about 15M & 1.9M\\
-Image size & $224^2$ & $64^2$\\
-History & 1 or 3 frames & 1 frame\\
-Latent dimension & 192 & 32\\
-CEM rounds & 10--30 & 6\\
-Horizon & 5 & 1 (2, 3 tested)\\
-Replanning & after 5 actions & every shot\\
-CEM initial spread & variance 1 & std 0.7\\
-Same values & \multicolumn{2}{l}{BatchNorm before SIGReg, $M{=}1024$, 17 knots,}\\
- & \multicolumn{2}{l}{range $[0,3]$, $\lambda{=}0.09$, 300 samples, 30 elites}\\
-\bottomrule
-\end{tabular}
-\caption{Differences from LeWM \cite{maes2026lewm} and its public code.}
-\label{tab:deviations}
-\end{table}
-
-BatchNorm mattered. Our first version omitted it and collapsed to a constant encoder. A likely cause is visible in Equation~2: at an all-zero embedding the gradient of the characteristic-function term vanishes, and a ball changing only about 15 of 4,096 pixels makes that state easy to reach. Normalizing the projection head removed this constant collapse, though not the low-rank failure seen at small $\lambda$ below.
-
-\subsection{Shot graph planner}
-Our proposal adapts Dyna to the latent space. We cluster latents into 300 states with $k$-means. Each transition adds a directed edge between clusters, taken either from stored shots (\emph{replay}) or from the predictor applied to random shots (\emph{model}). Value iteration from the goal's cluster gives shots-to-go, $V(c)=\min_{c'}\,[\,1+V(c')\,]$, and CEM then minimizes $V$ at the imagined outcome instead of latent distance, using a soft average over the four nearest clusters and a small distance term to break ties. This is value iteration on a fixed graph, so it borrows Dyna's use of model transitions for planning but not its loop between acting and learning. Unlike the nearest-neighbour graph \cite{you2026ngc}, whose edges mean ``these embeddings are similar'', our edges mean ``one shot does this'', so a wall appears as a missing edge.
-
-\subsection{Measuring walls in latent space}
-\label{sec:gap}
-We report Spearman correlation between latent distance to the goal and two references: straight-line distance and true path length from a shortest-path search. To target walls directly we define the \emph{wall gap}. We sample pairs of points 0.09 apart that straddle a wall, and compare the latent distance within each pair to the same pair slid along its own axis by one separation, so that it no longer straddles. Location and direction are thereby matched, and a value of 1 means the wall is invisible. Our first two versions of this metric were misleading: one confounded location and direction, and the other counted points outside the arena as free. Sanity checks on the open course and the ghost wall exposed these. The final metric reads 1.00 for a stand-in whose latent is the ball position, but this is only a sanity check, since any isometric latent gives exactly 1. We revised the metric after seeing the ghost result, so the ghost value is not an independent test of it.
-
-\section{Experiments}
-We train three seeds per course and evaluate each planner for 20 episodes per seed, from the course start and 19 random positions shared across planners, with a limit of 10 shots. Uncertainty is the standard deviation over the three seeds, which are the replication unit. With so few seeds we treat small differences as unresolved and run no significance tests.
-
-\emph{Baselines} are random shots; \emph{aim}, which shoots straight at the hole; and CEM through the true physics with either a straight-line cost or a true path-length cost. The last is an oracle upper bound, and the pair shows how much the cost matters when the model is perfect. To separate model error from cost error for the learned planner, we also swap them one at a time: latent cost through the true physics, and true path length through the predictor, decoded with a linear probe. \emph{Latent planners} use latent L2 at horizons 1 to 3, with terminal cost as in LeWM, and an ``anytime'' variant at $H{=}3$ that scores a rollout by its best step. \emph{Graph planners} are our reimplementation of the nearest-neighbour graph \cite{you2026ngc} on 1,500 nodes, our shot graph in both forms, and a post hoc variant that switches to latent L2 when within about one shot of the goal.
-
-\emph{Controls.} For the \emph{ghost wall}, the Gate wall is drawn identically in every image but removed from the physics. For the \emph{dead wall}, it blocks the ball with restitution 0, so it stops motion without a rebound. For \emph{shot power}, we scale all shots to 1/2 and 1/4 of their velocity, with shot limits of 20 and 40. We also vary $\lambda$ and dataset size, each on Gate with two seeds.
-
-\section{Results}
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.86\textwidth]{distance_maps.png}
-\caption{What the model learned (top) against the truth (bottom), seed 0. Colour is distance to the hole (white dot), dark for near and bright for far. Dark grey cells are solid. No wall positions were provided, yet the learned distance changes abruptly across walls. Small bright patches next to the hole lie where a shot never ends.}
-\label{fig:maps}
+\begin{tikzpicture}[x=1.23in,y=-1.23in, font=\small]
+\definecolor{coursewall}{HTML}{434E4C}
+\definecolor{courseturf}{HTML}{F0F5E9}
+\definecolor{shotpath}{HTML}{21796C}
+\newcommand{\courseframe}[1]{\filldraw[fill=courseturf,draw=coursewall,line width=1.3pt] (0,0) rectangle (1,1);\node[above] at (.5,0) {#1};}
+\newcommand{\startball}[1]{\filldraw[fill=white,draw=coursewall,thick] #1 circle[radius=2.2pt];}
+\newcommand{\coursehole}[1]{\fill[coursewall] #1 circle[radius=3pt];}
+\begin{scope}
+\courseframe{Open}
+\fill[brown!34] (.42,.62) rectangle (.62,.86);
+\startball{(.15,.5)}
+\coursehole{(.85,.5)}
+\end{scope}
+\begin{scope}[xshift=1.49in]
+\courseframe{Gate}
+\draw[gray,densely dashed] (.15,.5) -- (.85,.5);
+\fill[coursewall] (.485,.25) rectangle (.515,1);
+\draw[shotpath,thick] plot coordinates {(.15,.50) (.2264,.3476) (.2944,.2121) (.3539,.0933) (.4047,.0995) (.4457,.1648) (.4766,.2142) (.4974,.219) (.5067,.2071) (.5072,.2065)};
+\fill[shotpath] (.5072,.2065) circle[radius=2pt];
+\startball{(.15,.5)}
+\coursehole{(.85,.5)}
+\end{scope}
+\begin{scope}[xshift=2.98in]
+\courseframe{Slalom}
+\fill[coursewall] (.32,.27) rectangle (.35,1) (.65,0) rectangle (.68,.73);
+\startball{(.12,.5)}
+\coursehole{(.88,.5)}
+\end{scope}
+\begin{scope}[xshift=4.47in]
+\courseframe{Pocket}
+\fill[coursewall] (.56,.28) rectangle (.59,.72) (.56,.28) rectangle (.90,.31) (.56,.69) rectangle (.90,.72);
+\startball{(.15,.5)}
+\coursehole{(.75,.5)}
+\end{scope}
+\end{tikzpicture}
+\caption{The four courses used for training and testing. The white dot is the tee and the dark dot is the cup. On Gate, the dashed line crosses the divider. The green line records the first shot selected by the browser's learned planner from the tee. It stops near the opening, about 1.3\% of course width from the forecast.}
+\label{fig:courses}
 \end{figure*}
 
 \begin{table*}[t]
 \centering\small
-\begin{tabular}{@{}lcccc@{}}
+\begin{tabular}{@{}lrrr@{\hspace{1.7em}}rr@{}}
+\toprule
+ & \multicolumn{3}{c}{All 4,096 test shots per course} & \multicolumn{2}{c}{Shots whose landing depends on a wall} \\
+ \cmidrule(lr){2-4}\cmidrule(l){5-6}
+Course & Ball stays put & Other action & Correct action & Ignore wall & Learned prediction\\
+\midrule
+Gate & 23.9 & 29.2 & \textbf{4.5} & 34.4 & \textbf{5.2}\\
+Slalom & 20.6 & 25.9 & \textbf{5.5} & 30.7 & \textbf{5.9}\\
+Pocket & 21.7 & 27.2 & \textbf{4.7} & 32.9 & \textbf{7.1}\\
+\bottomrule
+\end{tabular}
+\caption{Median landing error as a percentage of course width, averaged across three model seeds. The other action starts from the same image. In the right two columns, both methods receive the correct action on the 891 Gate, 1,616 Slalom, and 1,189 Pocket shots affected by interior walls.}
+\label{tab:actions}
+\end{table*}
+
+\section{Introduction}
+On Gate, the hole is directly across from the tee, behind a wall. A golfer has to send the ball toward the opening first. We ask whether a model can discover a useful shot from pictures and random actions, without a map in the planner or examples of how to play the course.
+
+Our starting point is LeWorldModel (LeWM) \cite{maes2026lewm}. It learns to predict how an image's internal representation changes after an action. Its planner searches for an action whose predicted image representation is close to the goal's. We reuse that training objective and planning rule in mini-golf. The two-room task studied by LeWM and related work involves moving around a divider. A putt adds a different problem: once the ball is moving, its interactions with walls can change where it stops. We expected the model's simple goal score to struggle with the detour.
+
+There are two ways it could fail. It might imagine that a shot goes somewhere it cannot go. Or it might predict the shot accurately but score a position across the wall as promising just because it is close to the hole. We test whether the model uses the action, whether those predictions are good enough to plan with, and which of these failures matters most on Pocket.
+
+\section{What the model sees and does}\label{sec:method}
+\textbf{Training.} One example is a $64{\times}64$ image of a resting ball, the direction and strength of a shot, and an image of where the ball stops. We sample starts uniformly over playable area and velocities uniformly over the unit disc. Each of the main models sees 60,000 shots on one course. Random shots sometimes sink, but the training loop receives no rewards, wall coordinates, trajectories, or goal-directed examples. Every image of a given course has the same background. The layout is visible in the pixels.
+
+A four-layer CNN compresses each image into a vector of 32 numbers, called its \emph{embedding}. An MLP predicts the next embedding from the current embedding and the action. The loss follows LeWM:
+\begin{equation}
+  \mathcal L = \left\| f(e(o_t),a_t) - e(o_{t+1})\right\|^2
+  + \lambda\,\mathrm{SIGReg}(Z).
+\end{equation}
+Here $e$ encodes the image, $f$ predicts the shot's outcome, and $Z$ contains the embeddings from both endpoints of the batch. SIGReg discourages the encoder from giving every image the same embedding by encouraging Gaussian projections \cite{balestriero2025lejepa}. We train for 4,000 updates with batches of 256. Appendix~\ref{app:model} gives the implementation details and differences from LeWM.
+
+\textbf{Playing a hole.} At each stop, the learned planner repeats three steps.
+
+\begin{enumerate}\setlength{\itemsep}{2pt}
+\item \textbf{Predict.} Encode the current image. Use the learned predictor to estimate the resting embedding for each candidate shot.
+\item \textbf{Score.} Compare every predicted embedding with the embedding of the ball in the cup. A smaller squared distance gives a better score. The cross-entropy method samples 300 candidate shots each round, refits the search around the best 30, and repeats for six rounds \cite{rubinstein1999cem}.
+\item \textbf{Play.} Take the selected shot in the simulator. Observe where it actually stops and plan again.
+\end{enumerate}
+
+The simulator runs the chosen shot after the search. The position probes below convert embeddings to coordinates so we can measure prediction error. The main planner scores embeddings directly and never uses a position probe.
+
+\section{Tests}
+We use four courses (Figure~\ref{fig:courses}). Open has a sand trap and no interior wall. Gate has one divider with a gap. Slalom has two staggered dividers. Pocket has a U-shaped wall around the hole, with its opening facing away from the tee. The three main models per course are separately trained with different random seeds. Prediction and planning use separate test cases.
+
+\subsection{Does the predictor use the shot?}
+
+We take two independent random shots from each of 2,048 test positions per course. First we give the predictor the actual action. Then we give it the other action from the same starting image. We compare both predictions against the actual outcome of the original shot. The starting image, weights, position decoder, and quantity measured all stay fixed. We also compare with guessing that the ball stays where it is.
+
+An additional check asks whether the predictor accounts for the walls. We replay every test shot with the interior walls removed, keeping the border and other physics. On the subset whose landing changes, this wall-free outcome is a prediction from a simulator that assumes there is no interior wall. Table~\ref{tab:actions} compares it with the learned prediction on those same shots.
+
+Giving the predictor the correct action cuts the error on each course. Its predictions also beat the wall-free simulator when the interior wall changes the landing. This is a test of where the ball stops after a specified shot. The next test asks whether the planner can choose useful shots for itself.
+
+\subsection{Can the predictions guide a detour?}
+
+The goal is to sink in as few putts as possible. We stop trials after ten shots to count failures. We use the tee and 19 random starts per model seed, shared between planners. Direct aim shoots straight at the hole. The learned planner uses the procedure in Section~\ref{sec:method}. Two reference planners both predict landings with the simulator. One scores them by straight-line distance to the hole. The other scores them by shortest playable distance to the hole, using the course map.
+
+\begin{table}[!ht]
+\small\centering
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lrrrr@{}}
 \toprule
 Planner & Open & Gate & Slalom & Pocket\\
 \midrule
-Random & $0.13\pm0.10$ & $0.13\pm0.15$ & $0.15\pm0.05$ & $0.07\pm0.03$\\
-Aim at hole & $1.00\pm0.00$ & $0.47\pm0.16$ & $0.27\pm0.13$ & $0.10\pm0.05$\\
-True physics, straight-line cost & $1.00\pm0.00$ & $0.73\pm0.10$ & $0.35\pm0.13$ & $0.40\pm0.26$\\
-True physics, path-length cost (oracle) & $1.00\pm0.00$ & $1.00\pm0.00$ & $1.00\pm0.00$ & $1.00\pm0.00$\\
-\midrule
-Latent L2, $H{=}1$ & $0.93\pm0.12$ & $1.00\pm0.00$ & $0.97\pm0.06$ & $0.48\pm0.06$\\
-Latent L2, $H{=}2$ & $0.47\pm0.29$ & $0.42\pm0.38$ & $0.55\pm0.09$ & $0.45\pm0.13$\\
-Latent L2, $H{=}3$ & $0.20\pm0.05$ & $0.17\pm0.08$ & $0.38\pm0.15$ & $0.32\pm0.26$\\
-Latent L2 anytime, $H{=}3$ & $0.95\pm0.09$ & $1.00\pm0.00$ & $0.98\pm0.03$ & $0.28\pm0.10$\\
-\midrule
-Nearest-neighbour graph \cite{you2026ngc} & $0.95\pm0.05$ & $1.00\pm0.00$ & $1.00\pm0.00$ & $0.48\pm0.34$\\
-Shot graph, replay edges (ours) & $0.62\pm0.33$ & $0.87\pm0.19$ & $0.98\pm0.03$ & $0.57\pm0.20$\\
-Shot graph, model edges (ours) & $0.60\pm0.35$ & $0.82\pm0.20$ & $1.00\pm0.00$ & $0.55\pm0.23$\\
-Shot graph + L2 finish (ours, post hoc) & $0.92\pm0.10$ & $1.00\pm0.00$ & $1.00\pm0.00$ & $0.40\pm0.26$\\
+Direct aim & 60 & 28 & 16 & 6\\
+Physics, straight-line score & 60 & 44 & 21 & 24\\
+Learned, image score & 56 & 60 & 58 & 29\\
+Physics, path score & 60 & 60 & 60 & 60\\
 \bottomrule
 \end{tabular}
-\caption{Fraction of episodes sunk within 10 shots (mean $\pm$ SD over three model seeds, 20 episodes each).}
-\label{tab:planners}
-\end{table*}
-
-\subsection{A small model learns the game}
-A linear probe, fitted and scored on the same grid, recovers ball position with RMSE 0.01 to 0.03 of the course width, so the representation is informative. On Open, latent planning sinks 93\% of episodes (Table~\ref{tab:planners}).
-
-\subsection{H1 is rejected on Gate and Slalom}
-We expected latent planning to stall at walls. Instead, latent L2 with one step of lookahead sinks 100\% of episodes on Gate and 97\% on Slalom, taking 2.2 and 3.4 shots on average, close to the oracle. It clearly beats true physics with a straight-line cost (73\% and 35\%), even though that planner has a perfect model. Restricting to starts with no clear line to the hole makes the contrast sharper: latent L2 sinks 37 of 37 and 43 of 45, against 21 of 37 and 6 of 45. Figure~\ref{fig:maps} shows why: the learned distance changes sharply at walls, with large wall gaps ($7.88\pm0.99$ and $8.33\pm0.11$). Global Spearman correlation is less informative here, since straight-line distance and path length are themselves correlated at about 0.92 on these courses: latent distance correlates with path length at $0.79\pm0.01$ and $0.82\pm0.04$, and with straight-line distance at $0.77$ and $0.77$.
-
-\subsection{H3: transitions, not pixels, reveal walls}
-Since every image shares one background, walls could only reach the encoder through the dynamics or through the ball's position relative to wall pixels. The ghost wall tests this. It looks identical, yet the wall gap falls from $7.88\pm0.99$ to $0.96\pm0.01$, close to the no-wall value of 1 (Figure~\ref{fig:profile}). On Gate, then, appearance alone is not enough. The ghost also differs in the states it allows, since balls can rest on the strip. The dead wall shares the real wall's states and blocks shots without rebound, and it gives $3.82\pm0.22$. So blocking alone produces a clear effect, and bouncing roughly doubles it.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{wall_profile.png}
-\caption{Latent distance between points 0.09 apart along a row crossing the Gate wall (grey), mean of three seeds. Pairs ending inside the wall are omitted. The real wall produces a large jump, the dead wall a smaller one, and the ghost none.}
-\label{fig:profile}
-\end{figure}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{power.png}
-\caption{Weaker shots shrink the wall gap (left, dashed line marks no effect) and planning success (right). Mean and SD of three seeds. Range falls 16-fold at quarter power, while the shot limit grows only 4-fold. Full-power success was re-evaluated here with a different random stream, so Slalom reads 0.98 against 0.97 in Table~\ref{tab:planners}.}
-\label{fig:power}
-\end{figure}
-
-Shot power then varies how much of the data involves walls, with the start distribution held fixed: an interior wall changes the outcome of 23\%, 7\%, and 2\% of random shots on Gate at full, half, and quarter power, and 42\%, 13\%, and 3\% on Slalom. The wall gap falls with it, to 7.88, 4.04, and 1.93 on Gate and 8.33, 5.05, and 2.05 on Slalom (Figure~\ref{fig:power}). This also argues against missing states as the whole explanation of the ghost result. Range shrinks 4 and 16 times as well, however, so the two effects are confounded.
-
-The sweep offers a possible link to two-room results. As shots weaken, correlation with path length near the hole \emph{rises} on Gate (0.70, 0.95, 0.97) while global correlation collapses (0.79, 0.51, 0.17). Slalom follows at quarter power (0.96 near, 0.22 global), though less so at half power (0.67). This resembles the near-goal pattern reported by You et al.\ \cite{you2026ngc}. We did not run that benchmark, so the link remains a hypothesis. Weakening shots also does more than hide walls: correlation with \emph{both} path length and straight-line distance falls to about 0.2, and success (17\% and 12\%) partly reflects one-step lookahead that can only see a short distance, and a shot limit that grew by 4 while range fell by 16.
-
-\subsection{Limits of latent L2}
-\paragraph{Pocket.} Latent L2 sinks only 48\% here, and 0 of 3 from the course start, while the oracle reaches 100\%. The oracle changes both dynamics and cost, so Table~\ref{tab:factorial} swaps them one at a time. The same latent cost through the true physics sinks 100\%, whereas true path length through the predictor sinks only 53\%. The latent distance is therefore good enough here, as its wall gap suggests ($6.99\pm0.51$), and the bottleneck is prediction. Median one-shot error on shots affected by a wall is 0.074 on Pocket, against 0.041 for other shots, and 0.052 and 0.059 for wall shots on Gate and Slalom. The hole radius is 0.04. The same table supports the cost on Gate and Slalom too: it does well with either dynamics.
-
-\begin{table}[t]
-\centering\footnotesize
-\begin{tabular}{@{}llccc@{}}
-\toprule
-Dynamics & Cost & Gate & Slalom & Pocket\\
-\midrule
-Predictor & Latent L2 & $1.00$ & $0.98$ & $0.50\pm0.18$\\
-Predictor & Path length & $1.00$ & $0.88$ & $0.53\pm0.28$\\
-True physics & Latent L2 & $0.95$ & $0.88$ & $1.00\pm0.00$\\
-True physics & Shot graph & $0.93$ & $0.98$ & $0.92\pm0.10$\\
-\bottomrule
-\end{tabular}
-\caption{Swapping dynamics and cost, $H{=}1$, mean over three seeds. The first row repeats Table~\ref{tab:planners}'s planner with a different random stream.}
-\label{tab:factorial}
+\caption{Holes finished within ten shots, out of 60 trials per course. The physics planners use the simulator to evaluate candidate shots.}
+\label{tab:play}
 \end{table}
 
-\paragraph{Horizon.} Longer terminal-cost planning is much worse (47\% and 20\% on Open at $H{=}2$ and 3). One untested explanation is specific to golf: a plan that sinks early must still end at the goal after its remaining shots, and errors compound. The anytime cost recovers most of this on three courses (95\%, 100\%, 98\%), which suggests the terminal formulation is the main problem there, though it uses more shots.
+The blocked starts make the comparison clearer. On Gate the learned planner finishes \textbf{37 of 37}, compared with \textbf{5 of 37} for direct aim and 21 of 37 for physics with a straight-line score. On Slalom the counts are \textbf{43 of 45}, \textbf{1 of 45}, and 6 of 45. Accurate predictions alone can still leave the planner aiming toward the wrong side of a wall if the score rewards getting closer in a straight line. Pocket is the exception for the learned planner. It finishes 29 of 60 trials and misses from the tee with all three models.
 
-\paragraph{Ablations.} On Gate, 20,000 shots match 60,000 (100\%), and 5,000 remain usable (93\%). At $\lambda{=}1$ success stays at 95\% but the wall gap drops to $2.57\pm0.11$ and path-length correlation to $0.54\pm0.03$, possibly because a stronger Gaussian target flattens the geometry. Wall gap therefore does not predict planning success on its own: half-power models have a larger gap (4.04) and far lower success (37\%). At $\lambda{=}0.01$ the two seeds split. One failed entirely (0\%, gap 0.50), and the other gave the largest gap and correlation of any Gate model (25.2 and 0.90, 100\%). Both have low-dimensional latents (effective rank 1.2 and 2.2, against 6.8 at the default and 20 at $\lambda{=}1$), so this is a dimensional collapse that BatchNorm does not prevent. Two seeds cannot characterize it.
+\paragraph{How many strokes does it take?}
+On Gate, the learned planner finishes 41 of 60 starts in two shots or fewer, compared with 39 of 60 for the physics planner using the course map. Both finish all 60, taking 2.20 and 2.33 strokes on average. On Slalom and Pocket, restricting to the starts where both finish, the learned planner takes about 0.7 and 0.8 more strokes. The physics planner scores distance, so the stroke comparison alone cannot establish the fewest possible shots.
 
-\subsection{H2 is not supported}
-Our shot graph did not clearly improve on latent L2. On Pocket it reached $0.57\pm0.20$ against $0.48\pm0.06$, a difference well within seed variation. On Open it was clearly worse ($0.62$ against $0.93$), possibly because clusters are too coarse to aim the final shot. Adding a latent L2 finish repaired Open, Gate, and Slalom but not Pocket ($0.40\pm0.26$). The nearest-neighbour graph did about as well as anything, and replay and model edges did not differ noticeably. The graph is not simply broken: with true dynamics it reaches 92\% on Pocket (Table~\ref{tab:factorial}). But latent L2 reaches 100\% there, so even with a perfect predictor the graph shows no advantage. Latent distance already holds the information we built the graph to add.
+\paragraph{What is the shortest route from the tee?}
+We check one and two shots using the same 256 actions for both methods (32 angles and eight powers). The simulator checks each sequence for a sink. The learned model predicts each sequence before the ball moves and selects the one ending closest to the goal embedding. We play those exact shots to check its choice. On Gate, there are 32 two-shot solutions in the grid. A one-shot finish is impossible even with continuous actions (Appendix~\ref{app:gate}). Two models pick a route that sinks in two with their highest-scoring sequence. The third leaves the ball short. Figure~\ref{fig:routes} shows one successful model route and one simulator route. On Slalom and Pocket the grid finds no finish in two, which leaves open what a finer search could find.
 
-\section{Discussion}
-The central lesson is that latent geometry reflects the transitions a model is trained on. Our results suggest that a wall enters this model as a discontinuity in what shots can do, rather than as a visual object, and that it appears more strongly when more of the data reveals it. This suggests a practical point for JEPA planners: action scale and data coverage may affect whether a latent distance is usable, a different lever from the training-time and planning-time fixes in recent work \cite{you2026ngc,hu2026scale,li2026trm,wang2026straightening}. It also suggests checking where a failure lies before fixing it. We assumed Pocket needed a better cost and built one, but the factorial test shows it needed better prediction. The earlier tabular phase of this project found a similar pattern in an exploratory study: much of Dyna-Q's apparent gain on short routes depended on an optimistic initial value table, and an ordering between planning budgets turned out to be five-seed noise.
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=1.33in,y=-1.33in,font=\footnotesize]
+\newcommand{\routeboard}[1]{\filldraw[fill=green!5,draw=black!70] (0,0) rectangle (1,1);\fill[black!70] (.485,.25) rectangle (.515,1);\node[above] at (.5,0) {#1};}
+\newcommand{\routeends}{\filldraw[fill=white,draw=black!70] (.15,.5) circle[radius=2pt];\fill[black!70] (.85,.5) circle[radius=2.7pt];}
+\routeboard{Simulator search}
+\draw[teal,thick] plot coordinates {(.1500,.5000) (.0650,.4247) (.1466,.3565) (.2194,.2958) (.2832,.2424) (.3381,.1966) (.3841,.1582) (.4212,.1272) (.4494,.1037) (.4686,.0876) (.4809,.0773)};
+\draw[teal,thick] plot coordinates {(.4809,.0773) (.5936,.1526) (.6966,.2214) (.7900,.2838) (.8737,.3398) (.9477,.3892) (.9017,.4318) (.8500,.5000)};
+\fill[teal] (.4809,.0773) circle[radius=2pt];
+\routeends
+\begin{scope}[xshift=1.58in]
+\routeboard{Learned search}
+\draw[teal,thick] plot coordinates {(.1500,.5000) (.2253,.3873) (.2941,.2843) (.3565,.1909) (.4124,.1072) (.4619,.0626) (.5042,.1132) (.5391,.1550) (.5665,.1878) (.6041,.2329)};
+\draw[teal,thick] plot coordinates {(.6041,.2329) (.7022,.2984) (.7906,.3575) (.8693,.4101) (.9384,.4562) (.9164,.4956) (.8500,.5000)};
+\fill[teal] (.6041,.2329) circle[radius=2pt];
+\routeends
+\draw[orange!85!black,dashed,thick] (.5428,.1554) circle[radius=3pt] (.8904,.4745) circle[radius=3pt];
+\end{scope}
+\end{tikzpicture}
+\caption{Two routes from the Gate tee, both optimal in stroke count. Green lines trace the actual shots. The orange rings show the stops forecast for the model's two-shot sequence (seed 0). The model scores the forecast endpoints. The simulator supplies the green paths only after the shots are selected.}
+\label{fig:routes}
+\end{figure}
 
-The natural next step is better prediction of wall contact. Shots touching a wall are a minority of the data and are predicted worse, so targeted data collection near failures, in the spirit of Dyna's loop between acting and learning, could help directly. Resampling wall-contact shots is a cheap first test. A second step is a direct test of the proposed link to earlier work, by running the shot-power sweep on a two-room task.
+\subsection{What happens if the wall only looks solid?}
 
-\section{Limitations}
-Everything here is one small simulator with four hand-built courses and three seeds, and Pocket and the ablations carry wide uncertainty. Models are per course, so they do not test generalization to new layouts. The ghost and dead walls use Gate only. Our model is much smaller than LeWM and differs in architecture and history, so results may not transfer, and we did not reproduce any of LeWM's benchmarks. H3, the controls, and the wall-gap metric were developed after seeing results, and the metric has no independent validation. The dead wall gives a state-matched comparison, but no experiment fully separates blocked transitions from missing states. The goal is always the hole, unlike the varied goals in LeWM's evaluation. Finally, LeWM and several comparison papers are recent preprints, and their reported numbers come from different protocols.
+We trained another set of Gate models after removing the interior wall from the simulator, while keeping its drawing. The ball now passes through the visible strip. For each model we compare pairs of resting images across the wall with pairs the same distance apart along the same direction that stay on one side. We divide the mean embedding distance across the wall by the mean distance on one side. A ratio of 1 means the two distances are the same on average.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\columnwidth]{wall_profile.png}
+\caption{Follow a row of image pairs across Gate. Every pair is 0.09 course widths apart. The grey band marks pairs that straddle the divider. The real wall produces a sharp jump in embedding distance. The ghost wall shares its drawing.}
+\label{fig:wall}
+\end{figure}
+
+The ratio is \textbf{7.88} for the solid wall and \textbf{0.96} for the ghost wall (mean of three seeds). We also made collisions cancel velocity into the wall without a rebound. With playable space restored to match Gate and zero restitution at every wall, the ratio is \textbf{3.82}. The same drawing can produce very different embeddings depending on the training shots. The ghost also lets the ball occupy the strip, and the zero-restitution test changes the arena border too. These controls give evidence that the shot outcomes matter. They leave the individual effects of blocking and bouncing unresolved.
+
+\subsection{Why does Pocket fail?}
+
+We had expected the scoring rule to be the problem. We kept the learned image score and changed how candidate landings were predicted. In one case we used the network. In the other we simulated the candidate shot, rendered its actual outcome, and encoded that image for scoring. Both conditions start from the same 60 model--start combinations and use paired search seeds and the same ten-shot budget.
+
+The learned predictor led to \textbf{24 of 60} finishes. True physics with the same score led to \textbf{60 of 60}. For this comparison the score was sufficient when given accurate landings. The result suggested testing whether training examples near difficult positions would help.
+
+\subsection{Does training near an unseen position help?}
+
+Starting positions in the original Pocket data are roughly even across free space, but stops are more common near the outside edges. Only 3,247 of 154,318 shots from outside the pocket enter its opening in one putt (2.1\%). Figure~\ref{fig:density} in the appendix shows the two distributions.
+
+We picked two test patches outside the pocket walls, near the opening, where a direct shot to the hole is blocked. Each training set contains 20,000 shots and uses the same model and number of updates. The three sets answer different questions about where the examples come from.
+
+\begin{description}\setlength{\itemsep}{2pt}
+\item[A. Full.] Train on random shots from across the course, including the patches.
+\item[B. Withheld.] Replace any shot whose starting or stopping ball comes close to either patch. The background is still the same. During a shot the ball can pass through a patch, since only the two resting images are recorded.
+\item[C. Nearby.] Keep the patches withheld and replace 4,000 of B's shots with shots starting just outside the excluded area. Match angle and power bins and keep B's existing examples around the cup, including its sinks.
+\end{description}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.94\textwidth]{pocket_holdout.png}
+\caption{The same Pocket patches are used to test all three training sets. Left: positions tested (dark) and the surrounding exclusion area (light). Centre: median landing error on 3,000 random test shots from the patches. Right: success within ten shots from 120 starts in the patches. Each dot is one trained model. The line is the three-seed mean.}
+\label{fig:pocket}
+\end{figure*}
+
+We use the same 3,000 test shots and 120 planning starts in the patches for every model. Separate blocked starts outside the excluded area check for changes away from the patches. Direct aim finishes 1 of 120 holes from the patches. The map-based physics planner finishes all 120.
+
+\textbf{Landing prediction was sensitive to the training set.} Median error rose from \textbf{7.38\% to 12.04\%} of course width when the patches were withheld. Training on more nearby examples brought it down to \textbf{9.95\%} (Figure~\ref{fig:pocket}). The reduction appeared in all three seeds, although it was only 0.11 points for one seed. Prediction error at the separate blocked controls stayed near 5.1\% across all three sets. The experiment measures the effect of these sampling rules together. Nearby examples also included more wall interactions, and the position decoder's error changed with the representation.
+
+\textbf{Finishing the course was less consistent.} The mean finish rates from the patches were 59\%, 49\%, and 59\% for A, B, and C. Both comparisons changed sign across seeds. A typical random shot can become easier to predict without improving the particular shots selected by the planner.
+
+\subsection{What if the opening moves?}
+
+The Pocket experiment changes where the model saw the ball on a familiar course. Here we change the course itself. We flip Gate's divider to put the gap on the opposite side and reflect the starts to match. The original models see the new layout in their current and goal images. Their weights stay fixed. The same 60 starts are used with each checkpoint, with paired search noise in reflected coordinates.
+
+The learned models finish \textbf{180 of 180} trials on the original layout and \textbf{42 of 180} on the reflection. Across the 29 blocked starts evaluated with each model, only one of 87 attempts succeeds on the reflected course. The two reference success rates are the same on both layouts (32 of 60 for direct aim and 60 of 60 for physics with a path score). This is a test of one changed opening. It shows how much the learned planner can depend on its training layout.
+
+\section{Relation to prior work}
+World models have been used to train policies in imagination \cite{ha2018worldmodels,hafner2025dreamerv3} and to plan actions online from pixels \cite{hafner2019planet}. Our use of receding-horizon control follows the course's cart-pole assignment. In mini-golf, we infer state from the resting image. Joint-embedding predictors such as V-JEPA~2 and PLDM also support planning toward image goals \cite{assran2025vjepa2,sobal2025pldm}. We use LeWM's end-to-end predictive objective and anti-collapse regularizer in a much smaller simulator \cite{maes2026lewm,balestriero2025lejepa}.
+
+You et al.\ found that LeWM's goal distance can be misleading in two-room navigation and proposed replacing it with a latent graph distance \cite{you2026ngc}. SCALE uses simulator state to align latent distances \cite{hu2026scale}. TRM learns a temporal cost and studies coverage near doorways with a fixed world model \cite{li2026trm}. Our Pocket comparison changes the examples used to train the predictor and encoder. An early Dyna-inspired attempt to repair the cost with a shot graph gave no clear improvement (Appendix~\ref{app:checks}) \cite{sutton1990dyna}.
 
 \section{Conclusion}
-We rebuilt LeWorldModel at a small scale for mini-golf, expecting its latent distance to fail at walls. On two of three wall courses it did not. Exploratory controls suggest why: a model trained on shots that are blocked by walls builds them into its geometry, bounces roughly double the effect, a wall that only looks real leaves almost no mark, and weaker shots weaken it. On Pocket the planner still fails, but the fault lies mainly with the predictor: the same latent cost succeeds with true dynamics, and our Dyna-style graph did not help. Open questions are whether the action-scale effect holds on standard benchmarks, how to gather the rare transitions that a hard course needs, and whether better prediction of wall-contact shots can close the gap to the oracle.
+The clearest case is Gate. The model predicts different landings for different shots from the same image and chooses shots that get around the divider. The ghost wall shows why the training interactions deserve attention even when the pictures look alike. On Pocket, replacing only the predictor was enough to rescue the tested planner. Gathering more examples near difficult positions improved forecasts there, but did not reliably rescue the planner. A direct next test would measure errors on the particular shots selected by the search, where a large miss can undo an otherwise good plan. Our study uses three seeds, one Pocket layout, and one mirrored Gate layout. We adapted LeWM to a new task, leaving its original benchmarks and transfer across layout families open.
 
-\paragraph{Reflection.} I started this project with an old paper and a tabular grid, and moved to LeWorldModel to work on a current question. What taught me most was being wrong in useful ways. I expected latent distance to ignore walls because recent papers said so, and the first distance maps showed the opposite. The ghost wall was the most satisfying experiment, because a simple idea turned a story into something I could test. Checking the metric where it should read nothing also exposed two mistakes in it: an open course with no walls scored about 10, which was the warning I needed. I now trust a metric only after checking that it reads ``nothing'' when nothing is there. An independent review of my draft caught a bigger error. I had blamed Pocket on the cost, and one experiment I had not run showed the predictor was at fault, so now I change one thing at a time before naming a cause. It also pushed me to test bouncing directly, which showed my first title claimed too much. I was surprised by how much BatchNorm matters, since without it the model collapsed. My proposed improvement did not work, and writing that plainly was harder than I expected. The assumption that changed most is that I used to treat a representation as a property of the images. I now think of it as also a property of the actions in the data.
+\paragraph{Reflection.}
+I started from a tabular Dyna project and expected to spend most of this report fixing the goal score. I was wrong about Pocket. Running the same score with exact physics changed what I thought needed fixing. The ghost wall taught me a similar lesson about measurement. An early version of my wall metric gave a large gap on an open course, where it should have found none. That check made the result on Gate more convincing to me.
 
-\paragraph{Reproducibility.} Code, result files, and the interactive demo are at \url{https://github.com/Bakalala/COMP765/tree/main/putt_world}.
+\appendix
+\section{Implementation details}\label{app:model}
+The mini-golf simulator uses a unit square, friction, restitution 0.8, stronger friction in sand, and a cup that captures slow balls. The model has 1.9M parameters. LeWM uses a ViT-Tiny encoder, a transformer predictor, and 192-dimensional embeddings. Our smaller encoder and MLP predict one resting image ahead and we replan after each shot. A stationary ball's position suffices for the next action in this setup.
 
-\small
+SIGReg uses the fact that one-dimensional projections characterize a distribution \cite{cramer1936theorems}. For batch embeddings $Z$ and a random unit direction $u$, we measure the difference between the empirical characteristic function of $Zu$ and that of a standard Gaussian \cite{epps1983test}. We average the squared discrepancy with Gaussian weights over 1,024 directions using 17 integration knots on $[0,3]$. We use $\lambda=0.09$ from the public LeWM code and half its trapezoid weights. Our first version without BatchNorm collapsed to constant embeddings. The gradient of the regularizer vanishes at the all-zero embedding. BatchNorm in the projection head removed that failure in our runs.
+
+In the action-swap test we fit one linear decoder per model using 4,000 independently sampled resting positions. The same decoder is used for the correct and other-action predictions. For the wall test we only remove interior walls, and count a changed landing if its displacement exceeds $10^{-6}$ course widths. Median prediction errors are first computed within each model and then averaged.
+For the wall-gap ratio, comparison pairs are the two adjacent steps along the direction of each wall-crossing pair. We omit invalid pairs. True positions give a ratio of 1 under this construction. The measure was revised after we examined the ghost-wall result.
+
+\paragraph{Gate needs at least two putts.}\label{app:gate}
+From the tee to the cup, the ball must cross above the divider and then return toward the cup's height. A single shot would need its vertical velocity to reverse from upward to downward. In Gate, only the top border can produce that reversal. A top collision must occur at a ball centre no farther than $0.03+0.018+1.6(0.008)=0.0608$ from the top. Reflecting the cup's centre over that line gives a lower bound of $\sqrt{0.70^2+(1-2\cdot0.0608)^2}-0.04 \approx 1.083$ on the required travel, allowing for the cup radius. Even without bounce losses, the simulator's discrete friction bounds the length of a single shot by $0.008\sum_{k=0}^{133}(1.6-0.012k) < 0.860$. A two-shot solution in the simulator therefore establishes the optimal stroke count from this tee.
+
+\section{Pocket sampling and additional checks}\label{app:checks}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../results/pocket_coverage.png}
+\caption{Starting and stopping positions in the original 180,000 Pocket shots, normalized by each bin's playable area. The right map excludes the 4,673 sinks.}
+\label{fig:density}
+\end{figure}
+
+The position holdout draws 200,000 candidates per seed. We remove starts already in the cup for all conditions. B replaces shots with either resting centre within 0.076 course widths of a patch, enough to keep the visible ball footprints separate. C draws replacement starts at most 0.16 from the nearest patch, 2,000 per patch. It preserves the counts across eight angle and four equal-probability power bins, and protects sink examples and shots with either endpoint within 0.12 of the cup. The fraction of examples whose landing depends on an interior wall is 29.9\%, 26.2\%, and 31.6\% in A, B, and C.
+
+Test cases and initial search seeds were fixed before the new training. We tested another 1,200 shots starting on the same sides and at similar distances to the cup as the two patches, outside the exclusion area. To check positional decoding we encode the actual endpoint image and decode it with the same linear probe. Median error on patch shots drops to 3.46\%, 4.51\%, and 2.91\% in A, B, and C with this substitution. The decoder is fitted on 4,000 positions outside the excluded area. On four additional diagnostic comparisons per model using starts from the frozen panel, the same score finishes 22 of 36 trials with the learned predictor and 35 of 36 with true physics. The four starts repeat across the nine models.
+
+\paragraph{More random shots.}
+At a fixed 4,000 updates, training on 5,000, 20,000, and 60,000 random Pocket shots gives 43\%, 58\%, and 43\% planning success on shared test starts. A fresh panel gives 41\%, 46\%, and 39\%. Wall-sensitive median landing error falls from 8.47\% to 7.34\% between the smallest and largest sets.
+
+\paragraph{Different goal scores.}
+We clustered embeddings into 300 states and built a graph of either recorded or predicted shots between them. Value iteration finds the fewest edges to reach the cup's cluster. Search scores an outcome by averaging the values of its four nearest clusters, with a small latent distance term. On Pocket the replay graph and the plain model finish 57\% and 48\% of trials, with standard deviations of 20 and 6 percentage points across seeds. Switching to exact physics with the graph gives 92\%, compared with 100\% for the image score. The graph results leave its benefit unresolved.
+
+\paragraph{Reproducibility.}
+The source tree includes raw data and experiment summaries under \texttt{results/}, reproduction commands in \texttt{README.md}, and the playable demo under \texttt{demo/}. The project repository is \href{https://github.com/Bakalala/COMP765/tree/main/putt_world}{Bakalala/COMP765}.
+
 \bibliographystyle{plainnat}
 \bibliography{references}
 \end{document}

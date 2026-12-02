@@ -1,54 +1,17 @@
-# Station script
+# Putt World station
 
-Bring: laptop with `demo/index.html` open, `station_slides.pdf`, and
-`putt_world_clip.mp4` as a backup.
+Open the demo on **Original Gate** and keep the two-slide PDF handy.
 
-## 60-second opening
+1. Take a putt. Pull the ball back and release. A straight shot meets the divider. The target is two putts from the tee.
+2. Reset to the tee and choose **Watch one model shot**. The dots are candidate stops. The gold ring marks the chosen prediction before the game rolls the ball. Point out the actual stop and the miss. Watch another shot if someone wants to see it replan.
+3. Show slide 1. The left side shows which way the model shoots. The 37 and 5 finishes compare the model and direct aim on the same blocked starts. The action-swap control keeps the photo fixed and changes which action is given to the predictor.
+4. Choose **Flipped Gate** and watch a shot. Show slide 2. The original Gate weights are frozen. The model receives images of the new board, with the gap at the bottom. The slide counts come from the full three-model benchmark. The demo runs the seed-0 export.
+5. If asked about Pocket, open it under **More courses**. Pocket has its own trained model. On the same 60 test starts, keeping its goal score and replacing its learned predictor with true physics raised finishes from 24 to 60.
 
-"World models let an agent imagine actions before taking them. I rebuilt a recent one,
-LeWorldModel, for mini-golf. It only ever saw tiny pictures of random shots, with no
-rules, score, or wall positions. Recent papers say this kind of model ignores walls,
-and I expected that too. It didn't. Its sense of distance jumps right at the walls.
-So I asked why, and drew a fake wall that the ball rolls straight through. That left no
-trace at all. The model doesn't learn walls by looking at them. It learns them because
-shots get blocked by them, and bouncing makes the effect about twice as strong."
+**Why two?** A single shot from Gate’s tee would have to bounce off the top and travel farther than the strongest shot can roll. The simulator finds a two-putt route. In the same candidate set, two of the three models pick a two-shot sequence that really goes in.
 
-## Live sequence
+**What did it train on?** A picture before the random putt, its direction and power, and a picture after it. Reflecting Gate changes the course shown at test time. The browser uses the original encoder's cached representations of images on that board and the same original predictor.
 
-1. Open **Gate**. Drag back from the ball and take a shot.
-2. Press **Reset**, then **Let the world model plan**. Point to the faint imagined shots.
-3. Turn on **Mind view**. Point out how the colour changes sharply at the wall.
-4. Open slide 1 (the maps), then slide 2 (ghost wall and shot power).
-5. Show **Pocket** honestly: the agent often fails here.
+**What does the goal map show?** It colours spots by how good the model thinks they look as places to end a shot. On original Gate, the colour changes at the wall.
 
-The demo agent sank 10 of 10 on Gate and Slalom, and on Open with the shot graph.
-On Pocket it sank 1 of 10 with straight-line distance and 5 of 10 with the shot graph,
-so expect failures there and say so.
-
-## Likely questions
-
-**How does it know where walls are?** It doesn't get told. Points on opposite sides of a
-wall have very different futures, because shots get blocked, so the predictor has to
-separate them. A wall that blocks without bouncing gives a gap of 3.82, against 7.88 for
-a normal wall and 0.96 for a ghost wall.
-
-**Why did other papers find the opposite?** I can't be sure. Their actions are small
-steps, and when I weakened shots here, the wall effect shrank from 7.88 to 1.93. That is
-a hypothesis, because I didn't run their benchmark.
-
-**Did your improvement work?** Not clearly. A Dyna-style graph over latent states didn't
-beat plain latent distance, and it was worse on the open course until I added a fix.
-Pocket is still unsolved, but that's mainly the predictor: with true physics, the same
-latent distance sinks 100%.
-
-**How big is this?** 1.9M parameters, about five minutes per model on a laptop, compared
-with about 15M parameters in the original.
-
-**How solid is it?** Three seeds, four hand-built courses, a small simulator. The ghost
-wall effect is large, but the graph differences are within seed noise, and the wall
-studies were designed after seeing the first results.
-
-## If the demo fails
-
-Play `putt_world_clip.mp4` and use the slides. The evidence is in the experiments, and
-the demo just makes it tangible.
+**Did different training data help?** On Pocket, nearby examples reduced median landing error at withheld positions from 12.04% to 9.95% of the course width. Ten-shot success gains varied across the three seeds.

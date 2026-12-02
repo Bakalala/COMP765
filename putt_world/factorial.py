@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import sys
 from dataclasses import replace
 
 import numpy as np
@@ -131,5 +132,38 @@ def main() -> None:
             writer.writerows(rows)
 
 
+def paired_pocket() -> None:
+    """Change only the rollout dynamics in one-step planning with latent L2."""
+    torch.set_num_threads(3)
+    course = COURSES["pocket"]
+    hole = np.array(course.hole)
+    rows = []
+    for seed in SEEDS:
+        model = load(path_for(course.name, seed))
+        goal = model.encode(hole[None])[0]
+        generator = torch.Generator()
+        planners = {
+            "predictor": latent_planner(model, hole, 1, generator),
+            "physics": physics_planner(
+                course, lambda positions: (model.encode(positions) - goal).pow(2).sum(-1), generator),
+        }
+        for index, start in enumerate(starts(course, seed)):
+            for dynamics, choose in planners.items():
+                generator.manual_seed(10_000 * seed + index)
+                outcome = run_episode(replace(course, start=tuple(start)), choose)
+                rows.append({"seed": seed, "episode": index, "start_x": start[0], "start_y": start[1],
+                             "dynamics": dynamics, "sunk": int(outcome["sunk"]), "shots": outcome["shots"]})
+        print(f"Pocket seed {seed} complete", flush=True)
+    with (RESULTS / "pocket_matched.csv").open("w", newline="") as output:
+        writer = csv.DictWriter(output, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["paired-pocket"]:
+        paired_pocket()
+    elif not sys.argv[1:]:
+        main()
+    else:
+        raise SystemExit("Usage: python factorial.py [paired-pocket]")

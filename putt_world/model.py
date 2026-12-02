@@ -99,14 +99,27 @@ def pick_device() -> torch.device:
 
 def train(course_name: str, *, seed: int = 0, latent_dim: int = 32, weight: float = 0.09, steps: int = 4000,
           transitions: int = 60000, batch: int = 256, lr: float = 1e-3, device: torch.device | None = None,
-          log_every: int = 0, power_scale: float = 1.0) -> dict:
+          log_every: int = 0, power_scale: float = 1.0, dataset_pool: int | None = None,
+          training_data: dict[str, np.ndarray] | None = None) -> dict:
     device = device or pick_device()
+    pool_size = transitions if dataset_pool is None else dataset_pool
+    if training_data is not None:
+        arrays = [training_data.get(key) for key in ("start", "action", "final")]
+        if any(not isinstance(array, np.ndarray) or array.ndim != 2 or array.shape[1] != 2 for array in arrays):
+            raise ValueError("training_data must contain start, action, and final arrays of shape (N, 2)")
+        if len({len(array) for array in arrays}) != 1:
+            raise ValueError("training_data arrays must have equal lengths")
+        pool_size = len(arrays[0])
+        if dataset_pool is not None and dataset_pool != pool_size:
+            raise ValueError("dataset_pool must match the length of the supplied training_data")
+    if not 0 < transitions <= pool_size:
+        raise ValueError("transitions must be positive and no larger than the dataset pool")
     torch.manual_seed(seed)
     course = COURSES[course_name]
-    data = make_dataset(course, transitions, seed, power_scale)
-    start = torch.tensor(data["start"], device=device)
-    action = torch.tensor(data["action"], device=device)
-    final = torch.tensor(data["final"], device=device)
+    data = make_dataset(course, pool_size, seed, power_scale) if training_data is None else training_data
+    start = torch.tensor(data["start"][:transitions], device=device)
+    action = torch.tensor(data["action"][:transitions], device=device)
+    final = torch.tensor(data["final"][:transitions], device=device)
     render = Renderer(course, device)
     encoder = Encoder(latent_dim).to(device)
     predictor = Predictor(latent_dim).to(device)
@@ -128,7 +141,8 @@ def train(course_name: str, *, seed: int = 0, latent_dim: int = 32, weight: floa
             history.append((step, predict_loss.item(), regularizer.item()))
             print(f"{course_name} step {step} predict {predict_loss.item():.4f} sigreg {regularizer.item():.3f}", flush=True)
     return {"course": course_name, "seed": seed, "latent_dim": latent_dim, "weight": weight,
-            "power_scale": power_scale, "transitions": transitions,
+            "power_scale": power_scale, "transitions": transitions, "dataset_pool": pool_size,
+            "steps": steps, "batch": batch, "lr": lr, "device": str(device),
             "encoder": {k: v.cpu() for k, v in encoder.state_dict().items()},
             "predictor": {k: v.cpu() for k, v in predictor.state_dict().items()}, "history": history}
 

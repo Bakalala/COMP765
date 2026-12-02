@@ -228,10 +228,10 @@
 
   /* ---------- CEM ---------- */
 
-  function gaussian() {
+  function gaussian(random) {
     let u = 0;
-    while (u === 0) u = Math.random();
-    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random());
+    while (u === 0) u = random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random());
   }
 
   /* Costs of plan.latent_planner (terminal) and plan.graph_planner. */
@@ -265,10 +265,14 @@
     return points;
   }
 
+  function predictLanding(model, x, y, ax, ay) {
+    return imagine(model, latentAt(model, x, y), [ax, ay], 0, 1)[0];
+  }
+
   /* plan.cem as a generator, so the page can keep drawing while it searches.
    * Yields {samples: n} as it works, {iteration, elites} after each round, and
    * returns the best mean sequence. */
-  function* cem(model, mode, start, { horizon = HORIZON, shown = 8 } = {}) {
+  function* cem(model, mode, start, { horizon = HORIZON, shown = 8, random = Math.random } = {}) {
     const width = 2 * horizon;
     const mean = new Float64Array(width);
     const std = new Float64Array(width).fill(INIT_STD);
@@ -280,7 +284,7 @@
     for (let iteration = 1; iteration <= ITERATIONS; iteration++) {
       for (let s = 0; s < SAMPLES; s++) {
         const offset = s * width;
-        for (let k = 0; k < width; k++) actions[offset + k] = mean[k] + std[k] * gaussian();
+        for (let k = 0; k < width; k++) actions[offset + k] = mean[k] + std[k] * gaussian(random);
         for (let step = 0; step < horizon; step++) projectDisc(actions, offset + 2 * step);
         costs[s] = sequenceCost(model, mode, start, actions, offset, horizon, buffer);
         yield { samples: s + 1, iteration };
@@ -308,7 +312,7 @@
   }
 
   const api = {
-    SAMPLES, ELITES, ITERATIONS, HORIZON, unpack, erf, gelu, predict, decode, latentAt, costMap, cem,
+    SAMPLES, ELITES, ITERATIONS, HORIZON, unpack, erf, gelu, predict, decode, latentAt, predictLanding, costMap, cem,
   };
   root.PuttPlanner = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

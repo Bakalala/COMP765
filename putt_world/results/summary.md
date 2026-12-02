@@ -79,3 +79,47 @@ Three model seeds per course and 20 episodes per seed. Seeds are the replication
 | slalom | 1 | 0.415 |
 | slalom | 0.5 | 0.134 |
 | slalom | 0.25 | 0.035 |
+
+## Pocket with matched rollout search seeds
+
+| Dynamics | Sunk | Attempts | Per-seed mean ± SD | Course tee sunk |
+|---|---:|---:|---:|---:|
+| predictor | 24 | 60 | 0.40 ± 0.09 | 0/3 |
+| physics | 60 | 60 | 1.00 ± 0.00 | 3/3 |
+
+## Pocket training data sweep
+
+Each model faced the same 60 uniform starts (52 with the direct line blocked)
+plus the fixed tee. Prediction errors use 6,000 held-out random shots, including
+1,836 whose endpoints changed when the interior walls were removed.
+Errors are percentages of course width. Each cell reports a mean ± sample SD over model seeds.
+
+| Distinct shots | Success (%) | Blocked success (%) | Tee sunk | Median error, all (%) | Median error, wall (%) | 90th pct. error, wall (%) | Encoded endpoint error, wall (%) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 5,000 | 43.33 ± 6.67 | 39.74 ± 4.00 | 0/3 | 5.31 ± 0.29 | 8.47 ± 0.17 | 20.22 ± 0.64 | 5.00 ± 0.39 |
+| 20,000 | 57.78 ± 4.81 | 58.33 ± 4.84 | 2/3 | 4.78 ± 0.24 | 7.55 ± 0.07 | 17.60 ± 0.25 | 2.87 ± 0.43 |
+| 60,000 | 43.33 ± 1.67 | 43.59 ± 1.11 | 2/3 | 4.79 ± 0.60 | 7.34 ± 0.61 | 17.79 ± 1.38 | 2.66 ± 0.44 |
+
+The stationary-ball baseline has a 20.71% median error for the wall-affected shots.
+Encoded endpoint error is the location decoding error when the probe receives an image of
+the true resting position. It measures the probe and representation without a rollout.
+The same starts repeat across model seeds. Reported SD measures variation between models.
+
+Success change from 5,000 to 20,000 shots: +14.4 percentage points (paired by seed: +5.0, +26.7, +11.7).
+
+Success change from 5,000 to 60,000 shots: +0.0 percentage points (paired by seed: -8.3, +8.3, +0.0).
+
+| Reference planner | Uniform starts sunk | Blocked starts sunk | Tee sunk |
+|---|---:|---:|---:|
+| direct aim | 8/60 | 0/52 | 0/1 |
+| true physics, path-length cost | 60/60 | 52/52 | 1/1 |
+
+### Recheck on new starts
+
+The same checkpoints plan from 60 new uniform starts per model, with fresh paired search seeds.
+
+| Distinct shots | Success (%) | Per-seed counts out of 60 |
+|---:|---:|---|
+| 5,000 | 41.11 ± 0.96 | 25, 25, 24 |
+| 20,000 | 45.56 ± 6.74 | 25, 32, 25 |
+| 60,000 | 38.89 ± 15.12 | 15, 33, 22 |

@@ -1,30 +1,81 @@
 \documentclass[aspectratio=169,11pt]{beamer}
 \usetheme{default}
 \setbeamertemplate{navigation symbols}{}
-\setbeamercolor{frametitle}{fg=black}
 \setbeamerfont{frametitle}{size=\Large,series=\bfseries}
-\usepackage{graphicx,booktabs}
-\graphicspath{{../report/figures/}}
+\setbeamersize{text margin left=0.65cm,text margin right=0.65cm}
+\usepackage{tikz}
+\definecolor{Pine}{HTML}{21543C}
+\definecolor{Ink}{HTML}{25332D}
+\definecolor{Turf}{HTML}{EDF4E8}
+\definecolor{Gold}{HTML}{9A631C}
+\setbeamercolor{frametitle}{fg=Pine}
+\setbeamercolor{normal text}{fg=Ink,bg=white}
+\newcommand{\gateboard}[2]{
+  \filldraw[draw=Ink,fill=Turf,line width=1pt] (0,0) rectangle (1,1);
+  \draw[gray,densely dashed] (.15,.5) -- (.85,.5);
+  \fill[Ink] (.485,#1) rectangle (.515,#2);
+  \fill[Ink] (.85,.5) circle[radius=4pt];
+  \filldraw[fill=white,draw=Ink,thick] (.15,.5) circle[radius=3pt];
+}
 \begin{document}
-\begin{frame}{A world model that learned golf from pixels discovered the walls}
-\includegraphics[width=\linewidth]{distance_maps.png}\\[0.25em]
-\small A small LeWorldModel saw only random shots as $64\times64$ images: no rewards, no rules, no wall positions.
-Top row: its learned distance to the hole. Bottom row: the true path length.
-\end{frame}
-\begin{frame}{Shots reveal the walls, not the picture}
-\begin{columns}[T]
-\column{0.5\textwidth}
-\includegraphics[width=\linewidth]{wall_profile.png}\\[0.4em]
-\includegraphics[width=\linewidth]{power.png}
-\column{0.48\textwidth}
-\small
-\begin{itemize}
-\item A \textbf{ghost wall} is drawn in every image, but the ball rolls through it.
-\item Wall gap: \textbf{7.88} real, \textbf{3.82} blocks without bouncing, \textbf{0.96} ghost (1 means no wall).
-\item Weaker shots hit walls less, and the wall fades: 7.88, 4.04, 1.93 on Gate.
-\item Planning with this distance sinks 97--100\% on Gate and Slalom.
-\item Pocket fails (48\%) because of the predictor: true physics with the same cost gets 100\%. My graph planner gave no clear gain.
-\end{itemize}
+\begin{frame}{Putt World learns to go around Gate}
+\begin{columns}[c,onlytextwidth]
+\column{0.42\textwidth}
+\centering
+\begin{tikzpicture}[x=4.1cm,y=-4.1cm]
+\gateboard{.25}{1}
+\draw[Pine,line width=1.7pt] plot coordinates {(.15,.50) (.2264,.3476) (.2944,.2121) (.3539,.0933) (.4047,.0995) (.4457,.1648) (.4766,.2142) (.4974,.219) (.5072,.2065)};
+\fill[Pine] (.5072,.2065) circle[radius=2.4pt];
+\draw[Gold,dashed,thick] (.5104,.2188) circle[radius=5pt];
+\end{tikzpicture}
+
+\vspace{0.28em}
+\small First model shot from the tee.\\Gold ring = predicted stop.
+\column{0.53\textwidth}
+\textbf{Trained on pictures and actions from random putts.}
+
+\vspace{0.7em}
+\small The model predicts where each shot will stop. The planner picks a shot and the game rolls the ball.
+
+\vspace{0.9em}
+\begin{tabular}{@{}ll@{}}
+{\Large\bfseries\color{Pine} 37/37} & {\Large\bfseries 5/37}\\
+\textbf{Model finishes} & \textbf{Direct aim finishes}
+\end{tabular}\\
+\small Same blocked starts and ten-shot limit.
+
+\vspace{0.7em}
+\small Median landing miss as a share of course width.\\
+Correct action: \textbf{4.5\%}. Other action: \textbf{29.2\%}.\\
+\small Both actions start from the same picture.
+
+\vspace{0.55em}
+\small From the tee, \textbf{two putts is optimal}. Two of three models found a two-putt route.
 \end{columns}
+\end{frame}
+
+\begin{frame}{Same model. The opening moves.}
+\begin{columns}[T,onlytextwidth]
+\column{0.49\textwidth}
+\centering
+\textbf{Original Gate}\\[-0.05em]
+\small Layout used for training\\[0.32em]
+\begin{tikzpicture}[x=3.15cm,y=-3.15cm]
+\gateboard{.25}{1}
+\end{tikzpicture}\\[0.25em]
+{\Large\bfseries\color{Pine} 180/180}\\
+\small finished within ten shots
+\column{0.49\textwidth}
+\centering
+\textbf{Flipped Gate}\\[-0.05em]
+\small Unseen layout\\[0.32em]
+\begin{tikzpicture}[x=3.15cm,y=-3.15cm]
+\gateboard{0}{.75}
+\end{tikzpicture}\\[0.25em]
+{\Large\bfseries\color{Gold} 42/180}\\
+\small finished within ten shots
+\end{columns}
+\vspace{0.55em}
+\centering\small Same three Gate checkpoints. No training on the flipped layout.
 \end{frame}
 \end{document}

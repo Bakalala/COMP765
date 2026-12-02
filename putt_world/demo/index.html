@@ -16,46 +16,53 @@
   <aside class="card">
     <header>
       <h1>Putt World</h1>
-      <p class="tagline">A small world model learned this game from pixels. Does it know about the walls?</p>
+      <p class="tagline">Can a model learn to putt around a wall?</p>
     </header>
 
-    <nav class="courses" id="courses" aria-label="Choose a course"></nav>
+    <nav class="courses" id="courses" aria-label="Compare original and flipped Gate"></nav>
+    <div class="scenario" id="scenario" aria-live="polite">
+      <strong id="scenario-title"></strong>
+      <p id="scenario-note"></p>
+    </div>
+
+    <p class="play-hint"><strong>Finish in as few putts as you can.</strong> Drag back from the ball to set power, then release.</p>
+
+    <div class="agent">
+      <button class="plan" id="plan" type="button">Watch one model shot</button>
+      <p class="model-note" id="model-note"></p>
+      <p class="prediction" id="prediction" role="status" aria-live="polite" hidden></p>
+      <p class="shot-key" id="shot-key" hidden><span><i class="ring-key"></i>Predicted stop</span><span><i class="ball-key"></i>Actual ball</span></p>
+    </div>
 
     <div class="score">
       <div class="tally"><span class="big" id="shots">0</span><span class="label" id="shots-label">shots</span></div>
-      <div class="split">
-        <span>You <b id="shots-you">0</b></span>
-        <span>Model <b id="shots-model">0</b></span>
-      </div>
-      <button class="reset" id="reset" type="button">Reset</button>
+      <span class="target" id="tee-target" hidden>2-putt target</span>
+      <button class="reset" id="reset" type="button">Reset to tee</button>
     </div>
 
-    <div class="agent">
-      <button class="plan" id="plan" type="button">Let the world model plan</button>
-      <p class="model-note" id="model-note"></p>
-      <fieldset class="modes">
-        <legend>How the model scores a spot</legend>
-        <label><input type="radio" name="mode" value="latent" checked><span>Straight-line latent distance</span></label>
-        <label><input type="radio" name="mode" value="graph"><span>Shot graph (Dyna)</span></label>
-      </fieldset>
+    <div class="mind">
       <label class="switch">
         <input type="checkbox" id="mind">
         <span class="track" aria-hidden="true"></span>
-        <span>Mind view</span>
+        <span>Show the model’s goal map</span>
       </label>
       <div class="legend" id="legend" hidden>
-        <div class="legend-title" id="legend-title"></div>
         <div class="legend-bar"><span class="legend-marker" id="legend-marker" title="The ball"></span></div>
-        <div class="legend-ends"><span id="legend-low"></span><span id="legend-high"></span></div>
+        <div class="legend-ends"><span>Better position</span><span>Worse position</span></div>
+        <p class="map-help" id="map-help"></p>
       </div>
     </div>
 
-    <p class="caption" id="caption"></p>
+    <details class="more">
+      <summary>More courses</summary>
+      <nav class="courses more-courses" id="more-courses" aria-label="More courses"></nav>
+    </details>
   </aside>
 </main>
 <script src="golf.js"></script>
 <script src="planner.js"></script>
 <script src="model_data.js" onerror="window.PUTT_MODEL = window.PUTT_MODEL || null"></script>
+<script src="gate_reflected_data.js"></script>
 <script src="render.js"></script>
 <script src="app.js"></script>
 </body>

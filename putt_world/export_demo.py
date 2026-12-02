@@ -23,7 +23,8 @@ import numpy as np
 import torch
 
 from golf import COURSES, is_free
-from model import load, make_dataset
+from gate_transfer import REFLECTED
+from model import Renderer, load, make_dataset
 from plan import build_graph
 
 ROOT = Path(__file__).parent
@@ -68,17 +69,10 @@ def grid_points() -> np.ndarray:
     return np.stack([xx.ravel(), yy.ravel()], axis=1)
 
 
-def export_course(name: str, path: Path, bits: tuple) -> tuple[dict, dict]:
-    model = load(path)
-    course = COURSES[name]
-    hole = np.array(course.hole)
+def encode_board(model, course) -> tuple[dict, torch.Tensor]:
     points = grid_points()
     latents = model.encode(points)
-    goal = model.encode(hole[None])[0]
-    graph = build_graph(model, make_dataset(course, 60000, SEED), hole, source="replay", seed=SEED)
-    with torch.no_grad():
-        shot_cost = graph.cost(latents).numpy()
-
+    goal = model.encode(np.array([course.hole]))[0]
     packed = np.rint(latents.numpy() / LATENT_SCALE)
     assert np.abs(packed).max() < 2 ** 15
     entry = {
@@ -87,9 +81,28 @@ def export_course(name: str, path: Path, bits: tuple) -> tuple[dict, dict]:
         "latents": {"q": pack_ints(packed), "scale": LATENT_SCALE},
         "free": is_free(course, points).astype(int).tolist(),
         "goal": np.round(goal.numpy().astype(np.float64), 3).tolist(),
-        "shot_cost": np.round(shot_cost.astype(np.float64), 3).tolist(),
-        "predictor": predictor_layers(model, bits),
     }
+    return entry, latents
+
+
+def export_reflected(gate_checkpoint: Path) -> None:
+    model = load(gate_checkpoint)
+    model.render = Renderer(REFLECTED, model.device)
+    entry, _ = encode_board(model, REFLECTED)
+    text = "window.PUTT_GATE_REFLECTED = " + json.dumps(entry, separators=(",", ":")) + ";\n"
+    (ROOT / "demo" / "gate_reflected_data.js").write_text(text)
+    print("Exported reflected Gate image encodings with the original Gate encoder.", flush=True)
+
+
+def export_course(name: str, path: Path, bits: tuple) -> tuple[dict, dict]:
+    model = load(path)
+    course = COURSES[name]
+    entry, latents = encode_board(model, course)
+    graph = build_graph(model, make_dataset(course, 60000, SEED), np.array(course.hole),
+                        source="replay", seed=SEED)
+    with torch.no_grad():
+        entry["shot_cost"] = np.round(graph.cost(latents).numpy().astype(np.float64), 3).tolist()
+    entry["predictor"] = predictor_layers(model, bits)
 
     # Reference outputs from the full-precision torch predictor.
     rng = torch.Generator().manual_seed(765)
@@ -105,8 +118,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoints", type=Path, default=ROOT / "checkpoints")
     parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument("--reflected-only", action="store_true")
     args = parser.parse_args()
     torch.set_num_threads(args.threads)
+    gate_checkpoint = args.checkpoints / f"gate_seed{SEED}.pt"
+    if args.reflected_only:
+        export_reflected(gate_checkpoint)
+        return
 
     courses, cases = {}, {}
     for name in COURSES:
@@ -121,6 +139,8 @@ def main() -> None:
     text = "window.PUTT_MODEL = " + json.dumps({"courses": courses}, separators=(",", ":")) + ";\n"
     (demo / "model_data.js").write_text(text)
     (demo / "predictor_cases.json").write_text(json.dumps(cases))
+    if gate_checkpoint.is_file():
+        export_reflected(gate_checkpoint)
     print(f"wrote model_data.js: {len(text) / 1e6:.2f} MB, {len(courses)} of {len(COURSES)} courses")
 
 
