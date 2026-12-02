@@ -29,7 +29,7 @@ Open `demo/index.html` on **Original Gate** and keep `station_slides.pdf` (two s
 
 **Which part does the work, the forecast or the score?** The score. Switching from a straight-line score to the learned score takes the learned forecast from 16 to 37 and exact physics from 18-21 to 34. Switching the forecast changes the count by only a few, and the learned forecast does slightly better than exact physics under the learned score (37 vs 34).
 
-**Does the search exploit model errors?** Not on Gate: the shots it picks are forecast about as well as random shots from the same spots (4.8% vs 4.5%), and 95% shorten the playable path. On Pocket, yes: picked shots miss by 12.7% vs 7.2% for random ones.
+**Does the search exploit model errors?** Not on Gate: the shots it picks are forecast about as well as random shots from the same spots (4.8% vs 4.5%), and 95% shorten the playable path. On Pocket, partly: picked shots miss by 12.7% vs 7.2% for random ones, but mostly in one of the three models.
 
 **Why does Pocket fail?** The forecast, not the score. Same 60 starts, same score: 24/60 with the learned forecast, 60/60 with true physics. Different search seeds give 24-32.
 
@@ -47,7 +47,7 @@ Open `demo/index.html` on **Original Gate** and keep `station_slides.pdf` (two s
 
 **Why 37 starts on slide 1 and 90 on slide 2?** Different panels. Slide 1: the tee plus 19 random starts per model, 37 of them blocked. Slide 2: the tee plus 60 shared starts per model, 30 blocked each, 90 over three models.
 
-**How sure are the selected-shot ratios, with three seeds?** The intervals bootstrap over model-start pairs and ignore that the pairs come from only three models, so they are optimistic. Per model the Pocket ratio is 2.34, 1.36 and 1.14, so one model carries most of the pooled 1.78. Pocket's finish count alone moves from 24 to 32 with the search seed.
+**How sure are the selected-shot ratios, with three seeds?** The intervals bootstrap over model-start pairs and ignore that the pairs come from only three models, so they are optimistic. Per model the Pocket ratio is 2.34, 1.36 and 1.14, so one model carries most of the pooled 1.78. The model with the smallest gap finishes fewest (8 of 20), so selection does not explain every model; the true-physics swap does. Pocket's finish count alone moves from 24 to 32 with the search seed.
 
 **How is this different from NGC, SCALE and TRM?** Those papers repair the score on two-room navigation. Here the score works (37/37 on Gate; 60/60 on Pocket with true physics), and both failures trace to the forecast. I did not run their methods on my courses.
 

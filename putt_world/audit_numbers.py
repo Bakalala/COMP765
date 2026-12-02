@@ -735,9 +735,9 @@ def section_paper(swap, blk, pocket4, strokes, dense, pswap, ghost, hold, flip, 
           [learned["gate"][0]] + rng(learned["slalom"]) + learned["pocket"])
     claim("Table 3 map-based ceiling", r"True physics & map path & (\d+) & (\d+) & (\d+)",
           [B(REF, "episodes", c) for c in ("gate", "slalom", "pocket")])
-    claim("Abstract: 37 blocked Gate starts, physics + straight 18-21, learned + straight 16, physics + learned 34, direct aim 5",
-          r"finishes all (\d+) Gate starts .{0,200}?exact physics finishes (\d+)--(\d+) of them and the learned forecast (\d+); with the learned score, exact physics finishes (\d+), .{0,80}?Direct aim finishes (\d+)\.",
-          [learned["gate"][0]] + rng(phys_straight["gate"]) + [sel_blocked("gate", "learned_straight")[0], B("physics, latent L2", "factorial", "gate"), B(AIM, "episodes", "gate")])
+    claim("Abstract: 37 blocked Gate starts, physics + straight 18-21, learned + straight 16, physics + learned 34",
+          r"finishes all (\d+) Gate starts .{0,200}?exact physics finishes (\d+)--(\d+) of them and the learned forecast (\d+); with the learned score, exact physics finishes (\d+),",
+          [learned["gate"][0]] + rng(phys_straight["gate"]) + [sel_blocked("gate", "learned_straight")[0], B("physics, latent L2", "factorial", "gate")])
     claim("Section 4.2: 2x2 reading (16 to 37, 18-21 to 34; 37 vs 34; Slalom 43-44 vs 38)",
           r"\((\d+) to (\d+), (\d+)--(\d+) to (\d+)\).{0,200}?\((\d+) vs (\d+); Slalom (\d+)--(\d+) vs (\d+)\)",
           [sel_blocked("gate", "learned_straight")[0], learned["gate"][0]] + rng(phys_straight["gate"]) +
@@ -783,6 +783,34 @@ def section_paper(swap, blk, pocket4, strokes, dense, pswap, ghost, hold, flip, 
                           computed="-", status="CANNOT RECOMPUTE: bootstrap over pooled random misses needs `selected_shots.py`; paper "
                           + ("equals" if same else "DIFFERS FROM") + " `selected_shots_summary.md`"))
 
+    # ---- New claims: wall share of Gate landings, per-model selected-shot ratios, weakest Pocket model
+    g = swap["gate"]
+    claim("Section 4.1: wall moves the resting point for 22% of Gate shots (891 of 4,096)",
+          r"the wall moves that point for (\d+)% of random Gate shots \(([\d,]+) of ([\d,]+)\)",
+          [half_up(100 * g["n"] / g["all_n"]), g["n"], g["all_n"]])
+    summary = (RESULTS / "selected_shots_summary.md").read_text()
+    for c in ("Gate", "Slalom", "Pocket"):
+        m = re.search(rf"Per model:.{{0,120}}?{c} (\d+\.\d+), (\d+\.\d+), (\d+\.\d+)", PAPER_TEXT)
+        sm = re.search(rf"\| {c.lower()} \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \| [\d.]+ \|", summary)
+        same = bool(m and sm and m.groups() == sm.groups())
+        PAPER.append(dict(label=f"Table 4 caption: {c} per-model ratios", paper=", ".join(m.groups()) if m else "NOT FOUND",
+                          computed="-", status="CANNOT RECOMPUTE: per-model ratios pool random misses that only `selected_shots.py` keeps; paper "
+                          + ("equals" if same else "DIFFERS FROM") + " `selected_shots_summary.md`"))
+    m = re.search(r"unevenly across models \(([\d.]+), ([\d.]+), ([\d.]+)\)", PAPER_TEXT)
+    sm = re.search(r"\| pocket \| ([\d.]+) \| ([\d.]+) \| ([\d.]+) \| [\d.]+ \|", summary)
+    PAPER.append(dict(label="Section 4.3: Pocket per-model ratios", paper=", ".join(m.groups()) if m else "NOT FOUND", computed="-",
+                      status="CANNOT RECOMPUTE: see Table 4 per-model ratios; paper "
+                      + ("equals" if (m and sm and m.groups() == sm.groups()) else "DIFFERS FROM") + " `selected_shots_summary.md`"))
+    pocket_eps = [r for r in sse if r["course"] == "pocket" and r["planner"] == "learned"]
+    per_seed = {s_: [int(r["sunk"]) for r in pocket_eps if int(r["seed"]) == s_] for s_ in SEEDS}
+    ratios = [float(x) for x in sm.groups()] if sm else [0, 0, 0]
+    weakest = int(np.argmin(ratios))
+    claim("Section 4.3: smallest-gap Pocket model finishes fewest (8 of 20)",
+          r"The model with the smallest gap finishes fewest \((\d+) of (\d+)\)",
+          [sum(per_seed[SEEDS[weakest]]), len(per_seed[SEEDS[weakest]])])
+    check("10", "Smallest-gap Pocket model is the one with fewest finishes", True,
+          sum(per_seed[SEEDS[weakest]]) == min(sum(v) for v in per_seed.values()), 0, "selected_shots_episodes.csv")
+
     # ---- Pocket swap and holdout
     claim("Pocket swap: learned vs physics, all and blocked",
           r"With the learned predictor the planner finishes (\d+) of (\d+); with true physics and the same score it finishes (\d+) of (\d+) \(blocked starts (\d+) vs (\d+) of (\d+)\)",
@@ -791,8 +819,8 @@ def section_paper(swap, blk, pocket4, strokes, dense, pswap, ghost, hold, flip, 
     claim("Pocket learned range over four search-seed runs (all starts)", r"Across four search-seed runs on the same starts the learned planner finishes between (\d+) and (\d+)",
           [min(pocket_learned_all), max(pocket_learned_all)])
     claim("Abstract: Pocket 12.7% vs 7.2% (selected value), 24-32 of 60, 60 of 60",
-          r"\(([\d.]+)% vs [\d.]+%\); it finishes (\d+)--(\d+) of (\d+) holes, and (\d+) of (\d+) when true physics",
-          [med_miss("pocket", "learned"), min(pocket_learned_all), max(pocket_learned_all), 60, pswap["physics"]["all"][0], pswap["physics"]["all"][1]], 0.051)
+          r"the planner finishes (\d+)--(\d+) of (\d+) holes, and (\d+) of (\d+) when true physics replaces only the forecast; the search picks badly forecast shots \(([\d.]+)% vs [\d.]+%\)",
+          [min(pocket_learned_all), max(pocket_learned_all), 60, pswap["physics"]["all"][0], pswap["physics"]["all"][1], med_miss("pocket", "learned")], [0, 0, 0, 0, 0, 0.051])
     land = [mean(hold["land"][a, s] for s in SEEDS) for a in ("full", "withheld", "nearby")]
     claim("Pocket patches landing 7.38 -> 12.04 -> 9.95 (Section 4.3)", r"median miss rises from ([\d.]+)% to ([\d.]+)% when the patches are withheld and falls to ([\d.]+)%", land, 0.005)
     claim("Pocket patches finish rates 59, 49, 59", r"Finishing does not respond in a consistent way \((\d+)%, (\d+)%, (\d+)%",
@@ -896,7 +924,7 @@ def section_paper(swap, blk, pocket4, strokes, dense, pswap, ghost, hold, flip, 
           + span("two_layout_per_layout", "gate", "mean_shots_sunk", 1, 1) + [round(min(single_strokes), 1), round(max(single_strokes), 1)], 0.051)
     from multi_layout import PER_LAYOUT
     claim("E4: random shots per layout (`multi_layout.PER_LAYOUT`)", r"trained three models on ([\d,]+) random shots from each layout", PER_LAYOUT)
-    claim("Abstract: 81 of 90 on the flipped layout; one model 21 of 30", r"raises the count to (\d+) of (\d+) on the flipped layout, .{0,40}?one model finishes only (\d+) of (\d+)",
+    claim("Abstract: 81 of 90 on the flipped layout; one model 21 of 30", r"reaches (\d+) of (\d+) on the flipped layout, .{0,40}?one model finishes only (\d+) of (\d+)",
           list(tot("two_layout_per_layout", "gate_reflected")) + [pls[2][1], 30])
 
     # ---- Figures 1-2 (results/gate_browser_trace.json)

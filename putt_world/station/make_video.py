@@ -66,11 +66,11 @@ def main() -> None:
                 ax.clear()
                 ax.axis("off")
             left.imshow(background(course, 256), extent=(0, 1, 1, 0))
-            colormap = plt.get_cmap("viridis").copy()
+            colormap = plt.get_cmap("viridis_r").copy()
             colormap.set_bad("#3d3f46")
             right.imshow(np.ma.masked_invalid(distance_map(model)), cmap=colormap, extent=(0, 1, 1, 0))
             left.set_title(f"{name.capitalize()}: the model picks each shot from pictures", color="white", fontsize=11)
-            right.set_title("Its goal score (darker = closer to the cup)", color="white", fontsize=11)
+            right.set_title("Its goal score (lighter = closer to the cup)", color="white", fontsize=11)
             marks = [ax.plot([], [], "o", color="white", mec="#222", ms=7, zorder=5)[0] for ax in axes]
             traces = [ax.plot([], [], color="#ffd34e", lw=1.2, alpha=0.9)[0] for ax in axes]
             seen = np.empty((0, 2))
