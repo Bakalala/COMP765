@@ -373,6 +373,26 @@ def wall_profile() -> None:
     plt.close(fig)
 
 
+def revision_pointers() -> list[str]:
+    """Where the revision's audited numbers live; they are not recomputed here."""
+    return ["", "## Revision audits (computed by their own scripts)", "",
+            "| Question | Script | Output |", "|---|---|---|",
+            "| Every number cited in the paper and slides, recomputed from raw CSVs | `audit_numbers.py` | "
+            "`results/headline_numbers.md` |",
+            "| Are the shots the search picks forecast well, and do they shorten the path? Learned forecast + "
+            "straight-line score (E1, E2) | `selected_shots.py` | `results/selected_shots_summary.md`, "
+            "`results/selected_shots.csv`, `results/selected_shots_episodes.csv` |",
+            "| Why Flipped Gate fails; corrected counts with the tee (E3) | `gate_flip_mechanism.py` | "
+            "`results/gate_flip_summary.md`, `results/gate_flip_mechanism.csv`, "
+            "`results/gate_flip_first_shots.csv` |",
+            "| Training on both Gate openings (E4) | `multi_layout.py` | `results/multi_layout_summary.md`, "
+            "`results/multi_layout.csv` |",
+            "| The browser's model shot, traced (E0, paper Figure 1) | `demo/trace_shot.mjs` | "
+            "`results/gate_browser_trace.json` |",
+            "| Figures 1-2 and the slide figures, drawn from the trace | `report/figures/make_trace_figures.py` | "
+            "`report/figures/shot_trace*.pdf`, `report/figures/flip_trace.pdf` |"]
+
+
 def main() -> None:
     FIGURES.mkdir(parents=True, exist_ok=True)
     episodes = [row for seed in SEEDS for row in read(f"episodes_seed{seed}.csv")]
@@ -387,7 +407,7 @@ def main() -> None:
     lines = ["# Results summary", "", "Three model seeds per course and 20 episodes per seed. Seeds are the"
              " replication unit.", ""] + lines
     lines += geometry_table(shapes) + ablation_table(ablations) + ghost_table(ghosts) + factorial_table()
-    lines += pocket_data_table()
+    lines += pocket_data_table() + revision_pointers()
     (RESULTS / "summary.md").write_text("\n".join(lines) + "\n")
     distance_maps()
     power_figure(ablations)

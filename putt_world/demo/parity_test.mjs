@@ -45,7 +45,7 @@ for (const [name, ref] of Object.entries(reference.courses)) {
     });
     totalTicks += path.length;
   }
-  console.log(`${name.padEnd(7)} ${ref.starts.length} shots, ${sunk} sunk, worst error ${courseWorst.toExponential(2)}`);
+  console.log(`${name.padEnd(14)} ${ref.starts.length} shots, ${sunk} sunk, worst error ${courseWorst.toExponential(2)}`);
   total += ref.starts.length;
   totalSunk += sunk;
   worst = Math.max(worst, courseWorst);

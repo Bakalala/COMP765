@@ -123,3 +123,14 @@ The same checkpoints plan from 60 new uniform starts per model, with fresh paire
 | 5,000 | 41.11 ± 0.96 | 25, 25, 24 |
 | 20,000 | 45.56 ± 6.74 | 25, 32, 25 |
 | 60,000 | 38.89 ± 15.12 | 15, 33, 22 |
+
+## Revision audits (computed by their own scripts)
+
+| Question | Script | Output |
+|---|---|---|
+| Every number cited in the paper and slides, recomputed from raw CSVs | `audit_numbers.py` | `results/headline_numbers.md` |
+| Are the shots the search picks forecast well, and do they shorten the path? Learned forecast + straight-line score (E1, E2) | `selected_shots.py` | `results/selected_shots_summary.md`, `results/selected_shots.csv`, `results/selected_shots_episodes.csv` |
+| Why Flipped Gate fails; corrected counts with the tee (E3) | `gate_flip_mechanism.py` | `results/gate_flip_summary.md`, `results/gate_flip_mechanism.csv`, `results/gate_flip_first_shots.csv` |
+| Training on both Gate openings (E4) | `multi_layout.py` | `results/multi_layout_summary.md`, `results/multi_layout.csv` |
+| The browser's model shot, traced (E0, paper Figure 1) | `demo/trace_shot.mjs` | `results/gate_browser_trace.json` |
+| Figures 1-2 and the slide figures, drawn from the trace | `report/figures/make_trace_figures.py` | `report/figures/shot_trace*.pdf`, `report/figures/flip_trace.pdf` |

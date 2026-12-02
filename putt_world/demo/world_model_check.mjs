@@ -127,3 +127,48 @@ const { actions, imagined } = step.value;
 const actual = golf.simulate(course, ...course.start, ...actions);
 assert.ok([...actions, ...imagined[0], actual.x, actual.y].every(Number.isFinite));
 console.log("Flipped Gate: the original Gate predictor plans with the reflected observation and goal cache.");
+
+// E0 trace: the browser's three-shot Original Gate episode and first Flipped Gate shot, to 1e-4.
+const close = (got, want, label) => assert.ok(Math.abs(got - want) < 1e-4, `${label}: ${got} vs ${want}`);
+function traceShot(model, course, x, y, shotsTaken) {
+  const random = seededRandom(1000 + shotsTaken); // same rule as app.js planShot
+  const search = planner.cem(model, "latent", planner.latentAt(model, x, y), { random });
+  let step = search.next();
+  while (!step.done) step = search.next();
+  const { actions, imagined } = step.value;
+  const out = new Float64Array(model.dim);
+  planner.predict(model, planner.latentAt(model, x, y), actions[0], actions[1], out);
+  let predicted = 0;
+  for (let d = 0; d < out.length; d++) predicted += (out[d] - model.goal[d]) ** 2;
+  const start = planner.latentAt(model, x, y);
+  let startScore = 0;
+  for (let d = 0; d < start.length; d++) startScore += (start[d] - model.goal[d]) ** 2;
+  const result = golf.simulate(course, x, y, actions[0], actions[1]);
+  return { action: [...actions], forecast: imagined[0], predicted, startScore, result };
+}
+const want = [
+  { action: [0.4482, -0.8939], forecast: [0.5104, 0.2188], stop: [0.5072, 0.2065], startScore: 53.66, predicted: 19.95 },
+  { action: [0.3469, -0.9155], forecast: [0.7188, 0.4271], stop: [0.7594, 0.4501], startScore: 24.32, predicted: 0.80 },
+  { action: [0.6459, 0.1304], forecast: [0.8229, 0.4896], stop: [0.85, 0.5], startScore: 1.06, predicted: 0.12 },
+];
+const gateModel = await planner.unpack(entries.gate);
+let [bx, by] = golf.COURSES.gate.start;
+want.forEach((w, i) => {
+  const t = traceShot(gateModel, golf.COURSES.gate, bx, by, i);
+  // Reference values are rounded to 4 decimals (scores to 2), so allow that rounding on top of 1e-4.
+  t.action.forEach((v, k) => close(v, w.action[k], `Original shot ${i + 1} action`));
+  t.forecast.forEach((v, k) => close(v, w.forecast[k], `Original shot ${i + 1} forecast`));
+  [t.result.x, t.result.y].forEach((v, k) => close(v, w.stop[k], `Original shot ${i + 1} stop`));
+  assert.ok(Math.abs(t.startScore - w.startScore) < 0.005 && Math.abs(t.predicted - w.predicted) < 0.005,
+    `Original shot ${i + 1} scores ${t.startScore.toFixed(3)} / ${t.predicted.toFixed(3)}`);
+  assert.equal(t.result.sunk, i === 2, `Original shot ${i + 1} sunk`);
+  bx = t.result.x; by = t.result.y;
+});
+console.log("Original Gate trace: 3 shots, sunk on shot 3 (matches the browser export).");
+const flippedModel = await planner.unpack({ ...reflected, predictor: entries.gate.predictor });
+const f = traceShot(flippedModel, golf.COURSES.gate_reflected, ...golf.COURSES.gate_reflected.start, 0);
+[[f.action, [0.4399, -0.898], "action"], [f.forecast, [0.4479, 0.1979], "forecast"],
+  [[f.result.x, f.result.y], [0.4404, 0.2636], "stop"]].forEach(([got, exp, label]) =>
+  got.forEach((v, k) => close(v, exp[k], `Flipped shot 1 ${label}`)));
+assert.ok(Math.abs(f.startScore - 52.37) < 0.005 && Math.abs(f.predicted - 21.71) < 0.005, "Flipped shot 1 scores");
+console.log("Flipped Gate trace: shot 1 matches.");

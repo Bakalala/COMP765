@@ -74,6 +74,7 @@ body {
   -webkit-backdrop-filter: blur(4px);
 }
 .status.show { opacity: 1; }
+.status.low { top: auto; bottom: 5.2%; }
 
 .card {
   display: flex;
@@ -119,7 +120,8 @@ h1 {
 .scenario.unseen { border-color: #a3722d; background: #faedcf; }
 .scenario strong { font-size: 14px; color: var(--ink); }
 .scenario p, .play-hint { margin: 3px 0 0; font-size: 13px; color: var(--ink-soft); }
-.play-hint { margin: 0; }
+.scenario .model-line { margin-top: 5px; font-size: 11.5px; line-height: 1.35; color: #6f7a6c; }
+.play-hint { margin: 0; color: var(--ink); }
 
 .score {
   display: flex;
@@ -128,10 +130,11 @@ h1 {
   padding: 7px 0;
   border-block: 1px dashed var(--line);
 }
-.tally { display: flex; align-items: baseline; gap: 5px; }
-.big { font: 600 32px/1 var(--serif); color: var(--pine-deep); font-variant-numeric: tabular-nums; }
+.tally { display: flex; align-items: baseline; gap: 6px; }
+.big { font: 600 28px/1 var(--serif); color: var(--pine-deep); font-variant-numeric: tabular-nums; }
 .label { color: var(--ink-soft); font-size: 13px; }
-.target { color: var(--ink-soft); font-size: 12px; }
+.target { margin: -4px 0 0; color: var(--ink-soft); font-size: 12px; }
+.target[hidden] { display: none; }
 .reset {
   margin-left: auto;
   padding: 7px 14px;
@@ -144,10 +147,67 @@ h1 {
   transition: background 0.15s;
 }
 .reset:hover { background: #e6efdf; }
-.reset.nudge { animation: nudge 0.5s ease-in-out 2; }
+.reset:disabled { opacity: 0.4; cursor: default; background: transparent; }
+.reset[hidden] { display: none; }
+.plan.nudge { animation: nudge 0.5s ease-in-out 2; }
 @keyframes nudge { 50% { transform: scale(1.08); background: #e6efdf; } }
 
 .agent { display: flex; flex-direction: column; gap: 8px; }
+
+.steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li[data-step] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 5px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font: 600 13.5px var(--sans);
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+.steps .num {
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--paper-deep);
+  font-size: 11.5px;
+}
+.steps .arrow { color: #b9ad92; font-size: 14px; }
+.steps li.active { border-color: #b17f13; background: #fbe7a8; color: #3f2f08; box-shadow: 0 0 0 3px rgb(242 193 78 / 0.28); }
+.steps li.active .num { background: #b17f13; color: #fff8e4; }
+.steps li.done { border-color: #a9c3a3; color: var(--pine-deep); }
+.steps li.done .num { background: var(--pine); color: #fffaf0; }
+
+.story-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 112px;
+  padding: 8px 10px;
+  border-left: 3px solid #b17f13;
+  border-radius: 5px;
+  background: #f5e9be;
+  color: #49380d;
+}
+.story { margin: 0; font-size: 13.5px; line-height: 1.38; }
+.story-detail { margin: 0; font-size: 12px; color: #6c5520; font-variant-numeric: tabular-nums; }
+.story-detail b { color: #3f2f08; font-size: 13px; }
+.countdown { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #6c5520; }
+.countdown[hidden] { display: none; }
+.countdown i { position: relative; flex: 1; height: 5px; border-radius: 3px; background: rgb(177 127 19 / 0.2); overflow: hidden; }
+.countdown i::after { content: ""; position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); background: #b17f13; }
+.countdown.run i::after { animation: fill var(--preview, 3s) linear forwards; }
+@keyframes fill { to { transform: scaleX(1); } }
 .plan {
   padding: 11px 12px;
   border: 0;
@@ -163,24 +223,8 @@ h1 {
 .plan:active { transform: translateY(1px); }
 .plan:disabled { background: #a7b3a4; box-shadow: 0 2px 0 #8d998a; cursor: default; filter: none; }
 .plan.busy { background: linear-gradient(180deg, #4b3fa6, #362b86); box-shadow: 0 2px 0 #271e66; }
-.model-note { margin: -2px 0 0; min-height: 1.3em; font-size: 12.5px; color: var(--ink-soft); }
-.prediction {
-  margin: 0;
-  padding: 6px 8px;
-  border-left: 3px solid #b17f13;
-  border-radius: 4px;
-  background: #f5e9be;
-  color: #49380d;
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.shot-key { margin: 0; display: flex; flex-wrap: wrap; gap: 7px 16px; font-size: 12px; color: var(--ink-soft); }
-.shot-key[hidden] { display: none; }
-.shot-key span { display: inline-flex; gap: 5px; align-items: center; }
-.shot-key i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
-.ring-key { border: 2px dashed #a77308; }
-.ball-key { border: 1px solid #6d766c; background: #fff; }
+.model-note { margin: -2px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+.model-note[hidden] { display: none; }
 
 .switch { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; }
@@ -233,6 +277,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--heat-2); 
 .legend-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-soft); }
 
 .map-help { margin: 5px 0 0; color: var(--ink-soft); font-size: 12px; }
+.more { padding-top: 10px; border-top: 1px solid var(--line); }
 .more summary { cursor: pointer; width: fit-content; font-weight: 600; color: var(--pine-deep); }
 .more-courses { grid-template-columns: repeat(3, 1fr); margin-top: 8px; }
 .more-courses button { display: flex; gap: 4px; flex-direction: column; }
@@ -241,6 +286,14 @@ button:focus-visible, summary:focus-visible { outline: 2px solid var(--heat-2); 
   .stage { --board: min(calc(100vw - 24px), 48svh); grid-template-columns: min(100%, 540px); padding: 12px; gap: 12px; align-content: start; }
   .board { justify-self: center; }
   .card { height: auto; }
+  /* Stacked: keep the model's steps and the forecast text close to the board. */
+  .card > header, .card > .courses { order: 0; }
+  .card > .play-hint { order: 1; }
+  .card > .agent { order: 2; }
+  .card > .scenario { order: 3; }
+  .card > .score, .card > .target { order: 4; }
+  .card > .mind, .card > .more { order: 5; }
+  .steps { justify-content: flex-start; gap: 10px; }
 }
 @media (min-width: 861px) and (max-height: 700px) {
   .card { gap: 7px; padding: 12px 16px; }

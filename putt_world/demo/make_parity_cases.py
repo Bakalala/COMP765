@@ -32,7 +32,12 @@ def shots(rng: np.random.Generator, count: int) -> np.ndarray:
 def main() -> None:
     rng = np.random.default_rng(765)
     cases = {}
-    for name, course in golf.COURSES.items():
+    # Flipped Gate is not in golf.COURSES (the page builds it in golf.js): the Gate barrier
+    # mirrored in y, so the gap is at the bottom. Same rectangle as golf.js gate_reflected.
+    reflected = golf.Course("gate_reflected", (0.15, 0.5), (0.85, 0.5), walls=((0.485, 0.0, 0.515, 0.75),))
+    courses = {name: golf.COURSES[name] for name in golf.MAIN_COURSES}
+    courses["gate_reflected"] = reflected
+    for name, course in courses.items():
         start = golf.sample_free(course, RANDOM_SHOTS, rng)
         action = shots(rng, RANDOM_SHOTS)
 

@@ -58,7 +58,7 @@ Bibkeys refer to `report/references.bib`. Metadata was checked on 2026-11-05/06.
 
 Directions are resampled every forward pass. `balestriero2025lejepa` recommends 17 points on [-5, 5] with 1024 slices, and its listing defaults to 256 slices, so three ranges are in circulation.
 
-**This repo as of now.** `model.py` uses 256 projections, 17 knots, range [0, 5], and no BatchNorm before SIGReg. `plan.py` uses 6 CEM iterations, std 0.7, and a min-over-time cost rather than LeWM's terminal cost. Report these as deliberate changes or align them.
+**This repo when these notes were written (historical; since aligned: 1,024 projections, 17 knots on [0, 3], BatchNorm in the projection head, terminal cost, as in the report's Table 1 and Appendix A).** At that time `model.py` used 256 projections, 17 knots, range [0, 5], and no BatchNorm before SIGReg; `plan.py` used 6 CEM iterations, std 0.7, and a min-over-time cost rather than LeWM's terminal cost.
 
 ## Core JEPA and SIGReg
 

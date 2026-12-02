@@ -16,39 +16,51 @@
   <aside class="card">
     <header>
       <h1>Putt World</h1>
-      <p class="tagline">Can a model learn to putt around a wall?</p>
+      <p class="tagline">A small world model learned mini-golf from pictures of random putts. Can it pick a good shot?</p>
     </header>
 
     <nav class="courses" id="courses" aria-label="Compare original and flipped Gate"></nav>
     <div class="scenario" id="scenario" aria-live="polite">
       <strong id="scenario-title"></strong>
       <p id="scenario-note"></p>
+      <p class="model-line" id="model-line"></p>
     </div>
 
-    <p class="play-hint"><strong>Finish in as few putts as you can.</strong> Drag back from the ball to set power, then release.</p>
+    <p class="play-hint"><strong>Your turn:</strong> drag back from the ball, then let go. The model forecasts where your putt will stop.</p>
 
     <div class="agent">
-      <button class="plan" id="plan" type="button">Watch one model shot</button>
-      <p class="model-note" id="model-note"></p>
-      <p class="prediction" id="prediction" role="status" aria-live="polite" hidden></p>
-      <p class="shot-key" id="shot-key" hidden><span><i class="ring-key"></i>Predicted stop</span><span><i class="ball-key"></i>Actual ball</span></p>
+      <ol class="steps" aria-label="How the model takes a shot">
+        <li data-step="predict"><span class="num">1</span>Predict</li>
+        <li class="arrow" aria-hidden="true">→</li>
+        <li data-step="score"><span class="num">2</span>Score</li>
+        <li class="arrow" aria-hidden="true">→</li>
+        <li data-step="play"><span class="num">3</span>Play</li>
+      </ol>
+      <button class="plan" id="plan" type="button">Watch the model’s shot</button>
+      <p class="model-note" id="model-note" hidden></p>
+      <div class="story-box" aria-live="polite">
+        <p class="story" id="story"></p>
+        <p class="story-detail" id="story-detail" hidden></p>
+        <div class="countdown" id="countdown" hidden><span>Rolling in a moment</span><i></i></div>
+      </div>
     </div>
 
     <div class="score">
-      <div class="tally"><span class="big" id="shots">0</span><span class="label" id="shots-label">shots</span></div>
-      <span class="target" id="tee-target" hidden>2-putt target</span>
+      <div class="tally"><span class="label">You</span><span class="big" id="shots-you">0</span></div>
+      <div class="tally"><span class="label">Model</span><span class="big" id="shots-model">0</span></div>
       <button class="reset" id="reset" type="button">Reset to tee</button>
     </div>
+    <p class="target" id="tee-target" hidden></p>
 
     <div class="mind">
       <label class="switch">
         <input type="checkbox" id="mind">
         <span class="track" aria-hidden="true"></span>
-        <span>Show the model’s goal map</span>
+        <span>Show how the model scores positions</span>
       </label>
       <div class="legend" id="legend" hidden>
         <div class="legend-bar"><span class="legend-marker" id="legend-marker" title="The ball"></span></div>
-        <div class="legend-ends"><span>Better position</span><span>Worse position</span></div>
+        <div class="legend-ends"><span>Looks close to the cup</span><span>Looks far</span></div>
         <p class="map-help" id="map-help"></p>
       </div>
     </div>

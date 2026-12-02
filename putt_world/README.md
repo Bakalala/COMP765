@@ -5,30 +5,37 @@ pixels of random shots, with no rewards, rules, or wall positions, then plans sh
 searching in its latent space. This is the COMP 765 course project. The earlier tabular
 Dyna project is in [`../dynaputt/`](../dynaputt/).
 
-The model's latent distance changes sharply across the walls on Gate and Slalom.
-On Gate, the wall gap is 7.88 with normal physics and 0.96 with a visually identical
-ghost wall. The variant with zero restitution at all walls gives an intermediate 3.82.
+The question: can a model trained only on pictures and actions from random putts learn
+enough about walls to choose useful shots, and where does that ability break? On Gate it
+finishes all 37 blocked starts (exact physics with a straight-line score: 18-21; its own
+forecast with a straight-line score: 16; exact physics with its learned score: 34; direct aim: 5), and the shots it picks are forecast as
+well as random shots (4.8% vs 4.5% median miss). It breaks on Pocket, where the search picks
+shots the model forecasts badly (24-32 of 60; 60 of 60 with true physics and the same score),
+and when Gate's opening is flipped (1 of 90 blocked starts), where it aims for the old opening.
+Training on both openings with SIGReg applied per layout (post hoc, after the planned recipe
+collapsed) gives 81 of 90 on the flipped layout, which those models trained on.
 
 - Report: [`report/report.pdf`](report/report.pdf)
-- Results: [`results/summary.md`](results/summary.md)
-- Station materials: [`station/`](station/)
+- Results: [`results/summary.md`](results/summary.md); numbers recomputed from `results/` and
+  checked against the paper's text: [`results/headline_numbers.md`](results/headline_numbers.md)
+- Station materials: [`station/`](station/) (two slides and the station script; `putt_world_clip.mp4` is an older backup clip from before the demo redesign)
 
 ## Play the demo
 
 Open [`demo/index.html`](demo/index.html) in a current browser. It runs offline.
-On **Original Gate**, drag back from the ball and release, or choose **Watch one
-model shot**. Gate can be finished from the tee in two putts. For model shots,
-the labelled gold ring marks the model's predicted stop and the white ball shows
-the actual stop. **Show the model’s goal map** colours positions by their learned score.
+On **Original Gate**, drag back from the ball and release: the model draws its forecast of
+your putt and reports the miss. Or press **Watch the model's shot**: the strip shows
+**Predict** (forecast stops of candidate shots), **Score** (the gold **Forecast** ring and its
+score), and **Play** (the real roll, then the **Actual stop** and the miss). From the tee, two
+putts is the minimum; the demo model takes three. **Show how the model scores positions**
+colours the board by the model's goal score.
 
-Choose **Flipped Gate** to move the opening to the bottom. The original Gate
-checkpoint never trained on that layout. The demo uses the same predictor and
-cached embeddings of the reflected board and cup, encoded with the frozen Gate
-encoder. Additional courses use their own separately trained models.
+Choose **Flipped Gate** to move the opening to the bottom. The Gate model never trained on that
+layout; it aims for the old opening. Other courses (under **More courses**) use their own models.
 
-The report evaluates the full Python encoder and predictor. The browser interpolates
-cached image embeddings and draws the closest matching landing location. Physics
-executes the chosen shot after search.
+The demo runs one checkpoint (Gate seed 0 of the three in the report). The browser does not run
+the encoder: it interpolates a stored 48x48 grid of encoder outputs and draws the forecast ring
+at the nearest grid cell. The report's counts use the full Python encoder and all three models.
 
 ## Reproduce
 
@@ -135,9 +142,28 @@ The [holdout results](results/pocket_holdout_summary.md) give per-seed paired
 effects, visible controls, and the true-physics diagnostic. The report includes
 the [start and stop densities](results/pocket_coverage.png) and the holdout figure.
 
+### Revision audits (no training except `multi_layout.py`)
+
+Run from this folder with `PYTHONDONTWRITEBYTECODE=1`:
+
+```bash
+.venv/bin/python selected_shots.py         # E1/E2: selected-shot miss, path progress, 2x2 (~2 min)
+.venv/bin/python gate_flip_mechanism.py    # E3: Flipped Gate mechanism and corrected counts (~2 min)
+.venv/bin/python multi_layout.py train 0 per_layout   # E4: two-layout training, per seed and recipe
+.venv/bin/python multi_layout.py evaluate  # E4: evaluate all two-layout models
+.venv/bin/python audit_numbers.py          # recompute the paper's numbers and check them -> results/headline_numbers.md
+node demo/trace_shot.mjs                   # E0: browser model shot -> results/gate_browser_trace.json
+.venv/bin/python report/figures/make_trace_figures.py   # paper Figures 1-2 and slide figures
+```
+
+Summaries: [`selected_shots_summary.md`](results/selected_shots_summary.md),
+[`gate_flip_summary.md`](results/gate_flip_summary.md),
+[`multi_layout_summary.md`](results/multi_layout_summary.md).
+`multi_layout.py train SEED pooled` reproduces the recipe planned before training, which collapsed.
+
 ### Report and tests
 
-Build the report with `tectonic report.tex` in `report/`. Run the tests with:
+Build the report with `tectonic report.tex` in `report/`, and the slides with `tectonic slides.tex` in `station/` (rename the output to `station_slides.pdf`). Run the tests with:
 
 ```bash
 PYTHONPATH=. .venv/bin/python -m pytest tests
@@ -177,5 +203,11 @@ for direct aim. This uses the exported model from seed 0 and fixed test starts.
 | `pocket_coverage_data.py`, `train_pocket_coverage.py` | Paired Pocket training sets and checkpoints |
 | `pocket_coverage_eval.py`, `summarize_pocket_holdout.py` | Frozen coverage cases, paired evaluation, and result figure |
 | `gate_transfer.py` | Frozen Gate checkpoints tested on original and reflected layouts |
+| `selected_shots.py` | Selected-shot audit and learned forecast + straight-line score (E1, E2) |
+| `gate_flip_mechanism.py` | Flipped Gate mechanism and counts with the tee (E3) |
+| `multi_layout.py` | Two-layout training and evaluation (E4) |
+| `audit_numbers.py` | Recomputes the paper's numbers from `results/`, the simulator and the model code, and checks each against `report/report.tex`; lists the few it cannot recompute, with the reason |
+| `demo/trace_shot.mjs` | Node replay of the browser's model shot (E0) |
+| `report/figures/make_trace_figures.py` | Figures 1-2 and slide figures from the trace |
 | `analyze.py` | Summary tables and figures |
 | `docs/related_work_notes.md` | Verified notes on related work |

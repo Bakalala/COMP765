@@ -2,80 +2,74 @@
 \usetheme{default}
 \setbeamertemplate{navigation symbols}{}
 \setbeamerfont{frametitle}{size=\Large,series=\bfseries}
-\setbeamersize{text margin left=0.65cm,text margin right=0.65cm}
-\usepackage{tikz}
+\setbeamersize{text margin left=0.55cm,text margin right=0.55cm}
+\usepackage{graphicx,booktabs}
+\graphicspath{{../report/figures/}}
 \definecolor{Pine}{HTML}{21543C}
 \definecolor{Ink}{HTML}{25332D}
-\definecolor{Turf}{HTML}{EDF4E8}
 \definecolor{Gold}{HTML}{9A631C}
+\definecolor{Muted}{HTML}{6F6E69}
 \setbeamercolor{frametitle}{fg=Pine}
 \setbeamercolor{normal text}{fg=Ink,bg=white}
-\newcommand{\gateboard}[2]{
-  \filldraw[draw=Ink,fill=Turf,line width=1pt] (0,0) rectangle (1,1);
-  \draw[gray,densely dashed] (.15,.5) -- (.85,.5);
-  \fill[Ink] (.485,#1) rectangle (.515,#2);
-  \fill[Ink] (.85,.5) circle[radius=4pt];
-  \filldraw[fill=white,draw=Ink,thick] (.15,.5) circle[radius=3pt];
-}
+\setbeamertemplate{footline}{\hspace{0.55cm}\scriptsize\color{Muted}\insertframefooter\vspace{0.25cm}}
+\newcommand{\insertframefooter}{}
 \begin{document}
-\begin{frame}{Putt World learns to go around Gate}
+
+\renewcommand{\insertframefooter}{Demo: model 1 of 3 (seed 0). Counts: all 3 models, same starts, 10-shot limit.}
+\begin{frame}{It forecasts the shot, then plays it}
 \begin{columns}[c,onlytextwidth]
-\column{0.42\textwidth}
+\column{0.47\textwidth}
 \centering
-\begin{tikzpicture}[x=4.1cm,y=-4.1cm]
-\gateboard{.25}{1}
-\draw[Pine,line width=1.7pt] plot coordinates {(.15,.50) (.2264,.3476) (.2944,.2121) (.3539,.0933) (.4047,.0995) (.4457,.1648) (.4766,.2142) (.4974,.219) (.5072,.2065)};
-\fill[Pine] (.5072,.2065) circle[radius=2.4pt];
-\draw[Gold,dashed,thick] (.5104,.2188) circle[radius=5pt];
-\end{tikzpicture}
+\includegraphics[height=0.8\textheight]{shot_trace_2x2.pdf}
+\column{0.5\textwidth}
+\small
+\textbf{Trained on 60,000 random putts:} picture before, shot, picture after. Nothing else.
 
-\vspace{0.28em}
-\small First model shot from the tee.\\Gold ring = predicted stop.
-\column{0.53\textwidth}
-\textbf{Trained on pictures and actions from random putts.}
+\vspace{0.4em}
+\textbf{Predict} where candidate shots stop. \textbf{Score} each forecast by how close it looks to the ball-in-cup picture: straight shot 47.5, into the opening 19.95. \textbf{Play} it. \textbf{Actual stop}: 1.3\% from the \textbf{Forecast}.
 
-\vspace{0.7em}
-\small The model predicts where each shot will stop. The planner picks a shot and the game rolls the ball.
+\vspace{0.5em}
+\textbf{Blocked Gate starts finished} {\footnotesize(tee + 19 starts per model)}\\[0.1em]
+\footnotesize
+\begin{tabular}{@{}lr@{}}
+{\color{Pine}\textbf{Model: learned forecast + learned score}} & {\color{Pine}\textbf{37/37}}\\
+Exact physics + learned score & 34/37\\
+Exact physics + straight-line score & 18--21/37\\
+Learned forecast + straight-line score & 16/37\\
+Direct aim & 5/37\\
+\end{tabular}
 
-\vspace{0.9em}
-\begin{tabular}{@{}ll@{}}
-{\Large\bfseries\color{Pine} 37/37} & {\Large\bfseries 5/37}\\
-\textbf{Model finishes} & \textbf{Direct aim finishes}
-\end{tabular}\\
-\small Same blocked starts and ten-shot limit.
-
-\vspace{0.7em}
-\small Median landing miss as a share of course width.\\
-Correct action: \textbf{4.5\%}. Other action: \textbf{29.2\%}.\\
-\small Both actions start from the same picture.
-
-\vspace{0.55em}
-\small From the tee, \textbf{two putts is optimal}. Two of three models found a two-putt route.
+\vspace{0.4em}
+\small
+Shots it picks: \textbf{95\%} get closer by the playable route; forecast miss \textbf{4.8\%} (random shots: 4.5\%).\\[0.2em]
+Same picture, other shot: \textbf{29.2\%} miss. Right shot: \textbf{4.5\%}.
 \end{columns}
 \end{frame}
 
+\renewcommand{\insertframefooter}{Weights frozen. Shown the flipped board, never trained on it. Demo: model 1 of 3; counts: all 3.}
 \begin{frame}{Same model. The opening moves.}
-\begin{columns}[T,onlytextwidth]
-\column{0.49\textwidth}
+\begin{columns}[c,onlytextwidth]
+\column{0.5\textwidth}
 \centering
-\textbf{Original Gate}\\[-0.05em]
-\small Layout used for training\\[0.32em]
-\begin{tikzpicture}[x=3.15cm,y=-3.15cm]
-\gateboard{.25}{1}
-\end{tikzpicture}\\[0.25em]
-{\Large\bfseries\color{Pine} 180/180}\\
-\small finished within ten shots
-\column{0.49\textwidth}
-\centering
-\textbf{Flipped Gate}\\[-0.05em]
-\small Unseen layout\\[0.32em]
-\begin{tikzpicture}[x=3.15cm,y=-3.15cm]
-\gateboard{0}{.75}
-\end{tikzpicture}\\[0.25em]
-{\Large\bfseries\color{Gold} 42/180}\\
-\small finished within ten shots
+\includegraphics[width=\linewidth]{flip_trace.pdf}\\[0.2em]
+\scriptsize Gold ring: Forecast. White dot: Actual stop. Same search seeds on both boards.
+\column{0.47\textwidth}
+\textbf{Blocked starts finished}\\[0.1em]
+{\Large\bfseries\color{Pine} 90/90} {\large$\rightarrow$} {\Large\bfseries\color{Gold} 1/90}\\
+\small Original $\rightarrow$ Flipped, 3 models, tee + 60 shared starts.\\
+Per model on Flipped, all starts: 29, 9, 4 of 61.\\
+Direct aim and the map-based planner: unchanged by the flip.
+
+\vspace{0.35em}
+\small\textbf{Why:} it aims for the old opening.\\
+82 of 90 first shots head for the old opening.\\
+65 of 90 are forecast past the wall; 2 of 90 get there.
+
+\vspace{0.35em}
+\textbf{Trained on both openings} (SIGReg per layout, post hoc; planned recipe collapsed): \textbf{81/90} on Flipped, now a trained layout; one model 21/30.
+
+\vspace{0.4em}
+\color{Muted}On Pocket, same score with true physics: 24/60 $\rightarrow$ 60/60.
 \end{columns}
-\vspace{0.55em}
-\centering\small Same three Gate checkpoints. No training on the flipped layout.
 \end{frame}
 \end{document}
