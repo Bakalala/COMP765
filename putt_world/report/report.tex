@@ -10,11 +10,11 @@
 \graphicspath{{figures/}}
 \captionsetup{font=small,labelfont=bf,skip=4pt}
 \setlength{\bibsep}{0pt}
-\renewcommand{\bibfont}{\footnotesize}
+\renewcommand{\bibfont}{\fontsize{7.6}{9}\selectfont}
 \newcommand{\design}[1]{\par\smallskip\noindent\textit{Design.} #1\par\smallskip}
 
 \title{\vspace{-1.2em}\Large\bfseries Can a World Model Learn to Putt Around Walls?}
-\author{Ali Seifeldin\\ \normalsize COMP 765, McGill University, Fall 2026}
+\author{Ali Seifeldin\\ \normalsize COMP 765, McGill University, Fall 2026\\ \small Code, results and browser demo: \href{https://github.com/Bakalala/COMP765/tree/main/putt_world}{\texttt{github.com/Bakalala/COMP765/tree/main/putt\_world}}}
 \date{}
 
 \begin{document}
@@ -83,7 +83,7 @@ SIGReg directions & 1,024 & 1,024\\
 
 \textbf{How we measure.} To report a forecast in course units we fit a linear probe from embeddings to ball coordinates on 4,000 separate positions. The planner never uses the probe; it scores embeddings directly. A \emph{miss} is the distance between the probe's decoding of the forecast and the true stop, as a percentage of the course width. The cup radius is 4\%.
 
-\textbf{The browser demo.} The demo runs the seed-0 Gate model in the browser with two shortcuts. The encoder does not run there: the current embedding is interpolated from a stored $48{\times}48$ grid of encoder outputs, and the gold ring is drawn at the centre of the grid cell whose embedding is nearest the forecast (cells are $1/48$ of the course wide). The predictor weights are the trained ones. Figure~\ref{fig:trace} uses these browser values; every count and miss in Section~\ref{sec:results} uses the full Python encoder and all three trained models per course.
+\textbf{The browser demo.} Open \texttt{demo/index.html} in a browser (no install); drag back from the ball to putt, or press \emph{Watch the model's shot}: the page shows the candidate forecasts (Predict), the gold ring at the best-scoring forecast with its score (Score), and then the real roll and its miss (Play). The \emph{Flipped Gate} tab repeats this with the wall moved. The demo runs the seed-0 Gate model in the browser with two shortcuts. The encoder does not run there: the current embedding is interpolated from a stored $48{\times}48$ grid of encoder outputs, and the gold ring is drawn at the centre of the grid cell whose embedding is nearest the forecast. Figure~\ref{fig:trace} uses these browser values; every count and miss in Section~\ref{sec:results} uses the full Python encoder and all three trained models per course.
 
 \section{Results}\label{sec:results}
 We use four courses: Open (no interior wall), Gate (one divider), Slalom (two staggered dividers), and Pocket (a U-shaped wall around the cup, its opening facing away from the tee). Three models per course are trained with different seeds. A start is \emph{blocked} if the straight line to the cup crosses a wall.
@@ -220,7 +220,7 @@ Both, per layout$^\ddagger$ & 89/90 & 81/90 & 7--12\% & 10--16\%\\
 The ratio is 7.88 with a solid wall and 0.96 with a ghost wall the ball passes through (zero restitution: 3.82). Identical pixels with different shot outcomes give different embedding geometry. The ghost wall also adds playable area, so this test cannot separate blocking from bouncing (Appendix~\ref{app:ghost}).
 
 \section{Related work}
-This project began as a tabular Dyna study \cite{sutton1990dyna}, in which an agent learns a lookup-table model of a mini-golf course and updates its values with imagined experience. Here the model is a neural network that reads pictures, and it is used for planning rather than for value updates. Two parts of the course's first assignment lead here. There we profiled DreamerV3, which trains an actor and critic only on imagined latent rollouts \cite{hafner2025dreamerv3}; that is the neural version of the Dyna step, and the step this project leaves out. We also fitted a dynamics model of cart-pole and used it for receding-horizon control: try candidate forces on short model rollouts, apply the best, and replan at every step. Putt World keeps that loop, but learns the model from pictures, and the score is a learned distance to a goal picture rather than a hand-written cost. We search with the cross-entropy method \cite{rubinstein1999cem}, as PETS does with an ensemble of learned dynamics models \cite{chua2018pets}. Optimizing against a learned model can favour actions where the model is wrong; PETS handles model uncertainty with its ensemble, and MBPO limits how far model rollouts are trusted \cite{janner2019mbpo}. The Pocket audit is an instance of this failure: the search selects shots the model forecasts badly, most clearly in one of three models.
+This project began as a tabular Dyna study \cite{sutton1990dyna} of mini-golf; here the model is a neural network that reads pictures, used for planning rather than value updates. Two parts of the course's first assignment lead here. There we profiled DreamerV3, which trains an actor and critic only on imagined latent rollouts \cite{hafner2025dreamerv3}; that is the neural version of the Dyna step, and the step this project leaves out. We also fitted a dynamics model of cart-pole and used it for receding-horizon control: try candidate forces on short model rollouts, apply the best, and replan at every step. Putt World keeps that loop, but learns the model from pictures, and the score is a learned distance to a goal picture rather than a hand-written cost. We search with the cross-entropy method \cite{rubinstein1999cem}, as PETS does with an ensemble of learned dynamics models \cite{chua2018pets}. Optimizing against a learned model can favour actions where the model is wrong; PETS handles model uncertainty with its ensemble, and MBPO limits how far model rollouts are trusted \cite{janner2019mbpo}. The Pocket audit is an instance of this failure: the search selects shots the model forecasts badly, most clearly in one of three models.
 
 PlaNet is the earliest close match to our planner: it learns a latent state-space model from pixels and runs CEM in it online, but it trains with pixel reconstruction and rewards \cite{hafner2019planet}. TD-MPC2 drops the decoder and extends short-horizon planning with a learned value function \cite{hansen2024tdmpc2}; our planner has neither rewards nor a value. Joint-embedding predictive architectures predict representations rather than pixels \cite{assran2023ijepa}. V-JEPA~2 adds an action-conditioned stage for planning toward goal images \cite{assran2025vjepa2}, DINO-WM learns dynamics on frozen pretrained features \cite{zhou2025dinowm}, and PLDM plans with a latent dynamics model learned from reward-free data and introduced the two-room task \cite{sobal2025pldm}. LeJEPA proposes SIGReg \cite{balestriero2025lejepa}. LeWM trains encoder and predictor jointly from pixels with a prediction loss plus SIGReg, without a target network, and plans by CEM on the squared latent distance to a goal image \cite{maes2026lewm}. We reuse that recipe at small scale. Our actions are whole shots, and the model forecasts where the ball rests after its bounces.
 
@@ -300,7 +300,7 @@ Median landing miss is 7.38\%, 12.04\% and 9.95\% for A, B and C; the C$-$B chan
 
 \textbf{Graph scores (the Dyna link).} Value iteration on a graph of 300 embedding clusters finishes 57\% of Pocket trials against 48\% for the plain learned planner (seed SDs 20 and 6 points), and 92\% vs 100\% with exact physics: unresolved.
 
-\textbf{Reproducibility.} Raw results, the scripts that regenerate them (\texttt{README.md}) and \texttt{audit\_numbers.py}, which checks the paper's numbers, are at \href{https://github.com/Bakalala/COMP765/tree/main/putt_world}{Bakalala/COMP765}.
+\textbf{Reproducibility.} The repository linked under the title holds all results and scripts, including the number checker \texttt{audit\_numbers.py}.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
